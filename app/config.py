@@ -92,6 +92,9 @@ class Settings:
             raise RuntimeError("PUSH_START_HOUR precisa ser menor que PUSH_END_HOUR.")
         if settings.environment == "production" and settings.secret_key == DEV_SECRET_KEY:
             raise RuntimeError("Defina SECRET_KEY em produção.")
+        if settings.seed_demo and not settings.database_url.startswith("sqlite"):
+            # A demonstração tem uma administração com senha pública: nunca no banco de verdade.
+            raise RuntimeError("SEED_DEMO só pode ser usado com SQLite (a demonstração).")
         if settings.owner_password and len(settings.owner_password) < 8:
             raise RuntimeError("OWNER_PASSWORD precisa ter pelo menos 8 caracteres.")
         return settings

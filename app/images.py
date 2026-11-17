@@ -14,7 +14,7 @@ from PIL import ImageOps, UnidentifiedImageError
 MAX_SIDE = 1920  # lado maior, em pixels: nítido em telas grandes, leve no celular
 QUALITY = 82
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP", "MPO"}  # MPO: JPEG de algumas câmeras de celular
-PILImage.MAX_IMAGE_PIXELS = 60_000_000  # recusa "bombas" de descompressão
+PILImage.MAX_IMAGE_PIXELS = 25_000_000  # recusa "bombas" de descompressão
 
 
 class InvalidImage(ValueError):

@@ -143,3 +143,14 @@ def test_phone_is_required_to_register(api):
     response = api.register(phone="")
     assert response.status_code == 422
     assert {"field": "phone", "message": "Campo obrigatório."} in response.json()["errors"]
+
+
+def test_demo_seed_is_refused_on_a_real_database(monkeypatch):
+    import pytest
+
+    from app.config import Settings
+
+    monkeypatch.setenv("SEED_DEMO", "true")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@host/db")
+    with pytest.raises(RuntimeError, match="SEED_DEMO"):
+        Settings.from_env()

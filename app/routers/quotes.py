@@ -50,6 +50,8 @@ NOT_FOUND = {404: {"model": ErrorResponse, "description": "Pedido não encontrad
 QUOTES_PER_DAY = 5
 MESSAGES_PER_WINDOW = 30
 MESSAGE_WINDOW = timedelta(minutes=10)
+PHOTOS_PER_HOUR = 20  # as fotos ficam guardadas no banco: limite próprio
+PHOTOS_PER_QUOTE = 60
 
 
 def _too_many(db: Session, query, limit: int, message: str) -> None:
@@ -275,6 +277,25 @@ async def send_photo(
     caption: Annotated[str, Form(max_length=4000, description="Legenda.")] = "",
 ) -> Message:
     quote = _get_quote(db, quote_id, user)
+    if not user.is_owner:  # antes de gastar CPU e espaço com a foto
+        _too_many(
+            db,
+            select(func.count(Message.id)).where(
+                Message.sender_id == user.id,
+                Message.image_id.is_not(None),
+                Message.created_at >= utcnow() - timedelta(hours=1),
+            ),
+            PHOTOS_PER_HOUR,
+            "Muitas fotos em pouco tempo. Tente de novo daqui a pouco.",
+        )
+        _too_many(
+            db,
+            select(func.count(Message.id)).where(
+                Message.quote_id == quote.id, Message.image_id.is_not(None)
+            ),
+            PHOTOS_PER_QUOTE,
+            "Esta conversa já tem muitas fotos. Fale com o buffet para enviar mais.",
+        )
     image = await store_upload(db, file, settings, access_key=secrets.token_urlsafe(24))
     message = _post(db, quote, user, body=caption.strip(), image=image)
     db.commit()  # o aviso roda numa sessão própria: precisa enxergar o que foi salvo
