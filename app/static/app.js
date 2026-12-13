@@ -732,7 +732,7 @@ async function render() {
   const [path, queryString] = currentPath().split("?");
   const query = new URLSearchParams(queryString || "");
   const match = ROUTES.map(([re, fn]) => [path.match(re), fn]).find(([m]) => m);
-  if (!match) return go("/");
+  if (!match) return renderNotFound();
   await match[1](match[0], query, seq);
 }
 
@@ -845,6 +845,19 @@ function readMore(prose, text) {
 }
 
 /** Política de privacidade (LGPD), montada com os dados de contato do site. */
+function renderNotFound() {
+  document.title = `Página não encontrada | ${state.site.business_name}`;
+  publicPage(h("section", { class: "section" },
+    h("div", { class: "wrap legal prose" },
+      h("p", { class: "eyebrow" }, "Erro 404"),
+      h("h1", null, "Não encontramos esta página"),
+      h("p", null, "O endereço pode ter mudado ou ter sido digitado errado. Que tal voltar para o início ou ver os eventos que já servimos?"),
+      h("p", { class: "legal__actions" },
+        h("a", { class: "btn btn--primary", href: "#/" }, "Voltar ao início"),
+        " ",
+        h("a", { class: "btn btn--ghost", href: "#/portfolio" }, "Ver portfólio")))));
+}
+
 function renderPrivacy() {
   const s = state.site;
   document.title = `Política de privacidade | ${s.business_name}`;
