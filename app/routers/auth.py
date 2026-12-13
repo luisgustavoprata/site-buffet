@@ -7,12 +7,20 @@ from sqlalchemy.exc import IntegrityError
 
 from app.config import Settings
 from app.deps import CurrentUser, SessionDep, SettingsDep, client_ip
-from app.ipguard import parse_ip
+from app.ipguard import parse_ip, rate_key
 from app.models import Role, User
 from app.schemas import ErrorResponse, PasswordChange, Token, UserCreate, UserOut, UserUpdate
 from app.security import create_access_token, hash_password, password_stamp, verify_password
 
 router = APIRouter(prefix="/auth", tags=["Conta"])
+
+
+def _ip_key(request: Request) -> str:
+    """No IPv6 conta o bloco /64 (uma pessoa tem milhões de endereços), como a barreira por IP."""
+    ip = client_ip(request)
+    parsed = parse_ip(ip) if ip else None
+    return rate_key(parsed) if parsed else (ip or "-")
+
 
 EMAIL_TAKEN = "Já existe uma conta com este e-mail. Use a opção Entrar."
 
@@ -29,7 +37,7 @@ EMAIL_TAKEN = "Já existe uma conta com este e-mail. Use a opção Entrar."
 )
 def register(data: UserCreate, request: Request, db: SessionDep, settings: SettingsDep) -> User:
     limiter = request.app.state.register_limiter
-    key = f"cadastro|{client_ip(request) or '-'}"
+    key = f"cadastro|{_ip_key(request)}"
     if limiter.retry_after(key) is not None:
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
@@ -73,7 +81,7 @@ def login(
     email = form.username.strip().lower()
     limiter = request.app.state.login_limiter
     ip = client_ip(request)
-    key = f"{ip or '-'}|{email}"
+    key = f"{_ip_key(request)}|{email}"
     wait = limiter.retry_after(key)
     if wait is not None:
         raise HTTPException(

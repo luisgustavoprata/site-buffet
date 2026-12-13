@@ -4,6 +4,7 @@ import random
 from datetime import timedelta
 from zoneinfo import ZoneInfo
 
+from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
@@ -44,8 +45,12 @@ class DeviceKeys(BaseModel):
             raw = unb64url(value)
         except ValueError:
             raw = b""
-        if len(raw) != 65 or raw[0] != 4:
-            raise ValueError("Chave do navegador inválida.")
+        try:
+            ec.EllipticCurvePublicKey.from_encoded_point(
+                ec.SECP256R1(), raw
+            )  # ponto na curva P-256
+        except ValueError:
+            raise ValueError("Chave do navegador inválida.") from None
         return value
 
     @field_validator("auth")

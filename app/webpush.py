@@ -136,11 +136,14 @@ def send(device: Device, payload: dict, vapid: Vapid, ttl: int = 12 * 3600) -> i
     # Avisos da conversa saem com urgência normal; as mensagens programadas, baixa.
     urgency = payload.get("urgency", "low")
     content = {k: v for k, v in payload.items() if k != "urgency"}
-    body = encrypt(
-        json.dumps(content, ensure_ascii=False).encode(),
-        unb64url(device.p256dh),
-        unb64url(device.auth),
-    )
+    try:
+        body = encrypt(
+            json.dumps(content, ensure_ascii=False).encode(),
+            unb64url(device.p256dh),
+            unb64url(device.auth),
+        )
+    except ValueError:
+        return 410  # chave inválida: tratada como desativada, sem derrubar o envio dos outros
     request = urllib.request.Request(
         device.endpoint,
         data=body,

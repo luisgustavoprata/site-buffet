@@ -34,6 +34,10 @@ def process_upload(raw: bytes) -> ProcessedImage:
         with PILImage.open(io.BytesIO(raw)) as source:
             if source.format not in ALLOWED_FORMATS:
                 raise InvalidImage("Envie uma foto em JPG, PNG ou WebP.")
+            if (
+                source.width * source.height > PILImage.MAX_IMAGE_PIXELS
+            ):  # o Pillow só barra acima do dobro
+                raise InvalidImage("Esta foto é grande demais. Reduza o tamanho e tente de novo.")
             image = ImageOps.exif_transpose(source)  # foto de celular "deitada" fica em pé
             image.thumbnail((MAX_SIDE, MAX_SIDE), PILImage.Resampling.LANCZOS)
             keeps_transparency = image.mode in ("RGBA", "LA") or "transparency" in image.info

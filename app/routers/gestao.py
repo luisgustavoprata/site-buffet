@@ -4,6 +4,7 @@ Substitui a planilha (.ods): a dona lança tudo aqui e o site faz as contas (vej
 Só a administração acessa.
 """
 
+import math
 from datetime import date
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
@@ -438,7 +439,7 @@ def event_from_quote(quote_id: int, db: SessionDep, _owner: OwnerUser) -> Financ
         )
     payload = FinanceEventIn(
         event_date=quote.event_date,
-        client=f"{quote.client.name} ({quote.event_type.lower()})",
+        client=f"{quote.client.name} ({quote.event_type.lower()})"[:120],
         event_type=quote.event_type,
         guests=quote.guests,
         price_per_guest=0,
@@ -717,7 +718,7 @@ def _num(value, label: str, line: int, positive: bool = False) -> float:
         number = float(value)
     except (TypeError, ValueError):
         raise _invalid(f"Número inválido em {label}, linha {line}: “{value}”.") from None
-    if number < 0 or (positive and number <= 0):
+    if not math.isfinite(number) or number < 0 or (positive and number <= 0):
         raise _invalid(f"Em {label}, linha {line}: o valor precisa ser maior que zero.")
     return number
 

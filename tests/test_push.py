@@ -235,3 +235,16 @@ def test_alert_failure_does_not_break_the_message(api, app, ana, owner):
     api.client.post("/push/devices", json=device(), headers=owner)
     quote = api.quote(ana)  # o pedido é salvo mesmo se o aviso falhar
     assert api.say(ana, quote["id"], "Oi")["body"] == "Oi"
+
+
+def test_key_off_the_curve_is_refused_and_never_breaks_sending(client, ana):
+    off_curve = device()
+    off_curve["keys"]["p256dh"] = b64url(b"\x04" + b"\x01" * 64)  # 65 bytes, mas fora da curva
+    assert client.post("/push/devices", json=off_curve, headers=ana).status_code == 422
+
+    from app.webpush import Device, Vapid, send
+
+    bad = Device(
+        "https://fcm.googleapis.com/fcm/send/x", off_curve["keys"]["p256dh"], b64url(b"0" * 16)
+    )
+    assert send(bad, {"title": "oi"}, Vapid.generate("mailto:a@b.com")) == 410
