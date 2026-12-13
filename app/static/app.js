@@ -1610,7 +1610,7 @@ function renderQuoteForm() {
       h("input", { type: "radio", name: "event_type", value: t, class: "sr-only" }),
       h("span", { class: "tile__icon" }, eventIcon(t)), h("span", null, t))));
 
-  const guests = h("input", { class: "input stepper__input", id: "f-guests", name: "guests", type: "number", min: 1, inputmode: "numeric", placeholder: "0" });
+  const guests = h("input", { class: "input stepper__input", id: "f-guests", name: "guests", type: "number", min: 1, inputmode: "numeric", autocomplete: "off", placeholder: "0" });
   const bump = (d) => {
     guests.value = Math.max(1, (Number(guests.value) || 0) + d);
     guests.dispatchEvent(new Event("input"));
@@ -2228,7 +2228,7 @@ async function adminQuotes(main, openId) {
   const status = h("select", { class: "input", "aria-label": "Filtrar por situação" },
     h("option", { value: "" }, "Todas as situações"),
     Object.entries(STATUS).map(([v, label]) => h("option", { value: v, selected: v === adminFilters.status }, label)));
-  const search = h("input", { class: "input", type: "search", placeholder: "Buscar cliente", "aria-label": "Buscar cliente", value: adminFilters.q });
+  const search = h("input", { class: "input", type: "search", autocomplete: "off", spellcheck: false, placeholder: "Buscar cliente", "aria-label": "Buscar cliente", value: adminFilters.q });
   const inbox = h("div", { class: `inbox${openId ? " has-open" : ""}` },
     h("div", { style: "display:grid;gap:12px;align-content:start;min-width:0" }, h("div", { class: "inbox__filters" }, status, search), list),
     chatArea);
@@ -2746,7 +2746,7 @@ function resetClientPassword(c) {
 
 async function adminClients(main) {
   const area = h("div", null, loading());
-  const search = h("input", { class: "input", type: "search", placeholder: "Buscar por nome, e-mail ou cidade", "aria-label": "Buscar cliente", style: "max-width:420px" });
+  const search = h("input", { class: "input", type: "search", autocomplete: "off", spellcheck: false, placeholder: "Buscar por nome, e-mail ou cidade", "aria-label": "Buscar cliente", style: "max-width:420px" });
   fill(main,
     h("div", { class: "admin__head" },
       h("div", null, h("p", { class: "eyebrow" }, "Painel"), h("h1", null, "Clientes cadastrados"))),

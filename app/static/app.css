@@ -1274,3 +1274,7 @@ body:has(.push-invite) .wa-float, body:has(dialog[open]) .wa-float { display: no
 /* Acabamento: toque sem atraso nem faixa azul, títulos sem linha órfã. */
 a, button, summary, [role="button"], label { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 h1, h2, h3 { text-wrap: balance; }
+
+/* Revisão de interface: rolagem presa à conversa e ao visualizador; faixa de frases pausa ao passar o mouse. */
+.chat__body, .lightbox { overscroll-behavior: contain; }
+.marquee:hover .marquee__track, .marquee:focus-within .marquee__track { animation-play-state: paused; }
