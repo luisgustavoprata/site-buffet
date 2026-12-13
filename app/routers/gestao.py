@@ -718,7 +718,7 @@ def _num(value, label: str, line: int, positive: bool = False) -> float:
         number = float(value)
     except (TypeError, ValueError):
         raise _invalid(f"Número inválido em {label}, linha {line}: “{value}”.") from None
-    if not math.isfinite(number) or number < 0 or (positive and number <= 0):
+    if not math.isfinite(number) or number < 0 or number > 1e9 or (positive and number <= 0):
         raise _invalid(f"Em {label}, linha {line}: o valor precisa ser maior que zero.")
     return number
 

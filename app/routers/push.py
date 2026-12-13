@@ -45,10 +45,10 @@ class DeviceKeys(BaseModel):
             raw = unb64url(value)
         except ValueError:
             raw = b""
+        if len(raw) != 65 or raw[0] != 4:  # só o formato não comprimido
+            raise ValueError("Chave do navegador inválida.")
         try:
-            ec.EllipticCurvePublicKey.from_encoded_point(
-                ec.SECP256R1(), raw
-            )  # ponto na curva P-256
+            ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), raw)  # ponto na curva
         except ValueError:
             raise ValueError("Chave do navegador inválida.") from None
         return value

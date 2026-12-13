@@ -248,3 +248,11 @@ def test_key_off_the_curve_is_refused_and_never_breaks_sending(client, ana):
         "https://fcm.googleapis.com/fcm/send/x", off_curve["keys"]["p256dh"], b64url(b"0" * 16)
     )
     assert send(bad, {"title": "oi"}, Vapid.generate("mailto:a@b.com")) == 410
+
+
+def test_oversized_message_does_not_disable_the_device():
+    from app.webpush import Device, Vapid, send
+
+    ok = device()["keys"]
+    target = Device("https://fcm.googleapis.com/fcm/send/x", ok["p256dh"], ok["auth"])
+    assert send(target, {"title": "x" * 5000}, Vapid.generate("mailto:a@b.com")) == 413
