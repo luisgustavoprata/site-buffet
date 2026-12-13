@@ -2116,7 +2116,7 @@ async function chatView(quoteId, { back, onStatus } = {}) {
     back && h("a", { class: "back", href: back }, icon("left"), owner ? "Todos os pedidos" : "Meus pedidos"),
     h("div", { class: "chat__title" },
       h("h2", null, owner ? quote.client.name : `Pedido de orçamento · ${quote.event_type}`), statusSlot),
-    h("details", { class: "chat__details", open: window.innerWidth > 700 },
+    h("details", { class: "chat__details", open: window.innerWidth > 700 && window.innerHeight > 900 },
       h("summary", null, "Detalhes do pedido"),
       h("div", null, facts,
         quote.details && h("p", { style: "font-size:14px;color:var(--ink-soft);white-space:pre-wrap" }, quote.details),

@@ -59,7 +59,7 @@ ou como administração (`{owner}` / `{password}`).
 CONTENT_SECURITY_POLICY = "; ".join(
     [
         "default-src 'self'",
-        "script-src 'self' https://cdn.jsdelivr.net https://cdn.sheetjs.com",
+        "script-src 'self' https://cdn.sheetjs.com",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com",
         "img-src 'self' data:",

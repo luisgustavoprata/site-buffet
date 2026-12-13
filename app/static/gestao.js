@@ -27,7 +27,7 @@ const GESTAO_LIBS = {
     integrity: "sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT",
   },
   chart: {
-    src: "https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js",
+    src: "/static/vendor/chart.umd.js",
     integrity: "sha384-dug+JxfBvklEQdJ4AYuBBAIScUz0bVN73xpy273gcAwHjb3qI0fXmuYNaNfdyYJG",
   },
 };
@@ -364,6 +364,17 @@ async function finResumo(content) {
     estoque: kpi("Valor em estoque", COLORS.copper),
     preco: kpi("Preço sugerido / pessoa", COLORS.wineLight),
   };
+  // Centraliza o texto do anel na área do gráfico (a legenda não desloca mais o texto).
+  const centerPlugin = {
+    id: "centerLabel",
+    afterLayout(chart) {
+      const a = chart.chartArea, box = chart.canvas.parentElement;
+      box.style.setProperty("--cx", `${(a.left + a.right) / 2}px`);
+      box.style.setProperty("--cy", `${(a.top + a.bottom) / 2}px`);
+      const arc = chart.getDatasetMeta(0).data[0];
+      if (arc) box.style.setProperty("--hole", `${arc.innerRadius * 2}px`);
+    },
+  };
   const card = (title, wide, label, center) => {
     const note = h("small", null, "");
     const canvas = h("canvas", { "aria-label": label, role: "img" });
@@ -470,7 +481,8 @@ async function finResumo(content) {
     draw("desp", {
       type: "doughnut",
       data: { labels: dg.map((x) => x.name), datasets: [{ data: dg.map((x) => x.value), backgroundColor: dg.map((_, i) => PAL[i % PAL.length]), borderColor: COLORS.panel, borderWidth: 2, hoverOffset: 6 }] },
-      options: { maintainAspectRatio: false, cutout: "68%", plugins: { legend: { position: "bottom" }, tooltip: { callbacks: { label: (c) => ` ${c.label}: ${BRL0.format(c.parsed)} (${pct(c.parsed / (totalDesp || 1))})` } } } },
+      options: { maintainAspectRatio: false, cutout: "70%", plugins: { legend: { position: "bottom" }, tooltip: { callbacks: { label: (c) => ` ${c.label}: ${BRL0.format(c.parsed)} (${pct(c.parsed / (totalDesp || 1))})` } } } },
+      plugins: [centerPlugin],
     });
 
     const ev = d.events;
@@ -505,6 +517,7 @@ async function finResumo(content) {
         type: "doughnut",
         data: { labels: comp.map((x) => x.name), datasets: [{ data: comp.map((x) => x.value), backgroundColor: comp.map((x) => compColor[x.name] || "#a8746b"), borderColor: COLORS.panel, borderWidth: 2, hoverOffset: 6 }] },
         options: { maintainAspectRatio: false, cutout: "66%", plugins: { legend: { position: "right" }, tooltip: { callbacks: { label: (c) => ` ${c.label}: ${BRL.format(c.parsed)} (${pct(c.parsed / (r.suggested_per_guest || 1))})` } } } },
+        plugins: [centerPlugin],
       });
     } else {
       K.preco.sub.textContent = "crie uma simulação em Precificação";
