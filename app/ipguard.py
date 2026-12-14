@@ -151,6 +151,7 @@ class IpGuard:
         self.vpn = IntervalSet()
         self._lock = threading.Lock()
         self._hits: dict[str, tuple[int, int]] = {}  # chave -> (janela, contagem)
+        self._pruned_at = 0.0
         self._flags: dict[str, float] = {}  # chave -> marcado até
         self._strikes: dict[str, tuple[int, int]] = {}
         self._used: dict[str, float] = {}  # desafios já usados
@@ -226,9 +227,24 @@ class IpGuard:
             w, count = self._hits.get(key, (window, 0))
             count = (count if w == window else 0) + 1
             self._hits[key] = (window, count)
-            if len(self._hits) > 50_000:  # limpeza de janelas antigas
-                self._hits = {k: v for k, v in self._hits.items() if v[0] == window}
+            if len(self._hits) > 50_000:
+                self._prune(window)
             return count
+
+    def _prune(self, window: int) -> None:
+        """Descarta o que venceu. Com a trava presa, roda no máximo uma vez por minuto; se
+        mesmo assim passar do teto (muitos IPs diferentes), zera os contadores para a memória
+        não crescer sem fim."""
+        now = self.clock()
+        if now - self._pruned_at < 60 and len(self._hits) < 200_000:
+            return
+        self._pruned_at = now
+        self._hits = {k: v for k, v in self._hits.items() if v[0] == window}
+        self._strikes = {k: v for k, v in self._strikes.items() if v[0] == window}
+        self._flags = {k: v for k, v in self._flags.items() if v > now}
+        self._bots = {k: v for k, v in self._bots.items() if v[1] > now}
+        if len(self._hits) > 200_000:
+            self._hits.clear()
 
     def decide(self, ip, *, passed: bool, sensitive: bool) -> Decision:
         """`passed`: tem o cookie do desafio. `sensitive`: entrar, cadastrar, enviar algo."""

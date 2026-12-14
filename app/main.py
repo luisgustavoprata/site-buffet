@@ -81,6 +81,44 @@ DOCS_CONTENT_SECURITY_POLICY = "; ".join(
     ]
 )
 PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+
+
+class BodyLimit:
+    """Recusa corpos acima do teto, pelo Content-Length ou contando os bytes que chegam."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        refuse = JSONResponse(
+            {"detail": "Envio grande demais. Fotos de até 10 MB."}, status_code=413
+        )
+        length = dict(scope["headers"]).get(b"content-length", b"")
+        if length.isdigit() and int(length) > MAX_BODY_BYTES:
+            return await refuse(scope, receive, send)
+        seen, refused = 0, False
+
+        async def counted():
+            nonlocal seen, refused
+            message = await receive()
+            if message["type"] == "http.request" and not refused:
+                seen += len(message.get("body", b""))
+                if seen > MAX_BODY_BYTES:
+                    # Responde já e finge desconexão: um erro aqui viraria 400 no FastAPI.
+                    refused = True
+                    await refuse(scope, receive, send)
+                    return {"type": "http.disconnect"}
+            return message
+
+        async def guarded(message):
+            if not refused:
+                await send(message)
+
+        await self.app(scope, counted, guarded)
+
+
 MAX_BODY_BYTES = 12 * 1024 * 1024  # fotos de até 10 MB, com folga para o resto do formulário
 
 
@@ -256,15 +294,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         return response
 
-    # Registrado por último, roda primeiro: recusa envios grandes antes de ler o corpo.
-    @app.middleware("http")
-    async def body_limit(request: Request, call_next):
-        length = request.headers.get("content-length", "")
-        if length.isdigit() and int(length) > MAX_BODY_BYTES:
-            return JSONResponse(
-                {"detail": "Envio grande demais. Fotos de até 10 MB."}, status_code=413
-            )
-        return await call_next(request)
+    # Registrado por último, roda primeiro: recusa envios grandes, também os sem Content-Length.
+    app.add_middleware(BodyLimit)
 
     class ChallengeAnswer(BaseModel):
         token: str = Field(max_length=600)
@@ -372,7 +403,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             name = (site.business_name if site else "") or "Buffet"
             text = (site.hero_text or site.tagline) if site else ""
             cover = site.hero_image_id if site else None
-        base = str(request.base_url).rstrip("/")
+        base = settings.public_url or str(request.base_url).rstrip(
+            "/"
+        )  # PUBLIC_URL evita confiar no Host
         if request.headers.get("x-forwarded-proto") == "https":
             base = base.replace("http://", "https://", 1)
         tags = [

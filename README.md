@@ -157,6 +157,7 @@ exemplo num SQLite interno, que volta ao exemplo sempre que o servidor reinicia.
 | `PUSH_PER_DAY` | Notificações por dia para os clientes (padrão 2; `0` desliga) |
 | `PUSH_START_HOUR`, `PUSH_END_HOUR` | Janela de envio, horário de Brasília (padrão 7 e 19) |
 | `PUSH_SUBJECT` | Contato do site para os serviços de push (`mailto:...`) |
+| `PUBLIC_URL` | Endereço público (`https://seudominio.com.br`) usado nas prévias de link; vazio usa o da requisição |
 | `IPGUARD_ENABLED` | `false` desliga a barreira por IP (padrão: ligada) |
 | `IPGUARD_COUNTRY_SOURCES`, `IPGUARD_VPN_SOURCES` | Outras fontes para as listas (URLs ou arquivos, separados por vírgula) |
 | `CLIENT_IP_HEADERS` | De onde ler o IP real (padrão `cf-connecting-ip,true-client-ip`). Fora do Render, ajuste para o seu proxy |

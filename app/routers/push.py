@@ -24,6 +24,8 @@ from app.notifications import (
 from app.schemas import ErrorResponse
 from app.webpush import is_push_service, unb64url
 
+MAX_DEVICES_PER_USER = 10  # celular, notebook, tablet… com folga
+
 router = APIRouter(tags=["Notificações"])
 
 
@@ -124,6 +126,11 @@ def push_config(db: SessionDep, settings: SettingsDep) -> PushConfig:
 def add_device(data: DeviceIn, db: SessionDep, user: CurrentUser) -> dict:
     device = db.scalar(select(PushDevice).where(PushDevice.endpoint == data.endpoint))
     if device is None:
+        total = db.scalar(select(func.count(PushDevice.id)).where(PushDevice.user_id == user.id))
+        if (total or 0) >= MAX_DEVICES_PER_USER:
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS, "Aparelhos demais com avisos ativos."
+            )
         device = PushDevice(endpoint=data.endpoint)
         db.add(device)
     # O mesmo navegador pode trocar de conta: fica com quem ativou por último.

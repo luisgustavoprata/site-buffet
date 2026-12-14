@@ -256,3 +256,15 @@ def test_oversized_message_does_not_disable_the_device():
     ok = device()["keys"]
     target = Device("https://fcm.googleapis.com/fcm/send/x", ok["p256dh"], ok["auth"])
     assert send(target, {"title": "x" * 5000}, Vapid.generate("mailto:a@b.com")) == 413
+
+
+def test_device_cap_per_user(client, ana):
+    from app.routers.push import MAX_DEVICES_PER_USER
+
+    for n in range(MAX_DEVICES_PER_USER):
+        item = device()
+        item["endpoint"] = f"https://fcm.googleapis.com/fcm/send/{n}"
+        assert client.post("/push/devices", json=item, headers=ana).status_code == 201
+    extra = device()
+    extra["endpoint"] = "https://fcm.googleapis.com/fcm/send/extra"
+    assert client.post("/push/devices", json=extra, headers=ana).status_code == 429

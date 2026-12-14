@@ -42,6 +42,9 @@ class Settings:
     push_end_hour: int = 19  # nenhuma notificação a partir deste horário
     push_timezone: str = "America/Sao_Paulo"
     push_scheduler: bool = True  # verificação automática em segundo plano
+    public_url: str = (
+        ""  # endereço público do site (links de compartilhamento); vazio usa o da requisição
+    )
     push_subject: str = "mailto:contato@brunoisegastronomia.com.br"
     vapid_private_key: str = ""  # vazio: o site gera uma e guarda no banco
     # Barreira por IP (VPN, fora do Brasil, excesso de pedidos). Veja app/ipguard.py.
@@ -74,6 +77,7 @@ class Settings:
             push_start_hour=int(env.get("PUSH_START_HOUR") or cls.push_start_hour),
             push_end_hour=int(env.get("PUSH_END_HOUR") or cls.push_end_hour),
             push_scheduler=_bool(env.get("PUSH_SCHEDULER"), True),
+            public_url=(env.get("PUBLIC_URL") or "").rstrip("/"),
             push_subject=env.get("PUSH_SUBJECT") or cls.push_subject,
             vapid_private_key=env.get("VAPID_PRIVATE_KEY") or "",
             ipguard_enabled=_bool(env.get("IPGUARD_ENABLED"), True),

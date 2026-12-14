@@ -54,6 +54,12 @@ PHOTOS_PER_HOUR = 20  # as fotos ficam guardadas no banco: limite próprio
 PHOTOS_PER_QUOTE = 60
 
 
+def _lock_user(db: Session, user: User) -> None:
+    """Uma requisição por vez por cliente até o commit: rajadas paralelas não furam os limites.
+    (No SQLite, que já serializa as gravações, o comando não tem efeito.)"""
+    db.execute(select(User.id).where(User.id == user.id).with_for_update())
+
+
 def _too_many(db: Session, query, limit: int, message: str) -> None:
     if (db.scalar(query) or 0) >= limit:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, message)
@@ -130,6 +136,7 @@ def create_quote(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "A data do evento já passou. Confira a data."
         )
+    _lock_user(db, user)
     _too_many(
         db,
         select(func.count(Quote.id)).where(
@@ -278,6 +285,7 @@ async def send_photo(
 ) -> Message:
     quote = _get_quote(db, quote_id, user)
     if not user.is_owner:  # antes de gastar CPU e espaço com a foto
+        _lock_user(db, user)
         _too_many(
             db,
             select(func.count(Message.id)).where(
@@ -305,6 +313,7 @@ async def send_photo(
 
 def _post(db: Session, quote: Quote, user: User, **fields) -> Message:
     if not user.is_owner:
+        _lock_user(db, user)
         _too_many(
             db,
             select(func.count(Message.id)).where(
