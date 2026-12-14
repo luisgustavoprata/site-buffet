@@ -116,7 +116,7 @@ class BodyLimit:
             if not refused:
                 await send(message)
 
-        await self.app(scope, counted, guarded)
+        return await self.app(scope, counted, guarded)
 
 
 MAX_BODY_BYTES = 12 * 1024 * 1024  # fotos de até 10 MB, com folga para o resto do formulário

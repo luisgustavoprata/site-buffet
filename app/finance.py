@@ -42,7 +42,6 @@ DRE_GROUPS = (
     "Despesa financeira",
     "Receita financeira",
 )
-EVENT_STATUS = ("orcamento", "confirmado", "realizado", "cancelado")
 OUT_KINDS = ("evento", "perda", "consumo")
 PRICING_KINDS = ("Comida", "Bebidas", "Descartáveis")
 
