@@ -943,7 +943,7 @@ async function renderHome(anchor) {
         h("div", { class: "hero__actions" },
           h("a", { class: "btn btn--primary btn--lg", href: "#/orcamento" }, "Agendar evento"),
           h("a", { class: "btn btn--outline-light btn--lg", href: "#/portfolio" }, "Ver portfólio"))),
-    ),
+      h("a", { class: "hero__scroll", href: "#/sobre", "aria-label": "Conhecer mais" }, h("span", null, "Conheça"), icon("down"))),
 
     stats.length > 0 && h("section", { class: "stats", "aria-label": "Em números" },
       h("div", { class: "wrap stats__grid" },

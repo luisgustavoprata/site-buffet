@@ -1324,7 +1324,6 @@ td, th, .num { font-variant-numeric: tabular-nums; }
 @media (max-width: 860px) { .incl__grid { grid-template-columns: minmax(0, 1fr); } .incl__lead { position: static; } .incl__item { padding: 24px 0; } }
 
 /* Pente fino: menos ornamento genérico, mais tipografia */
-.hero__eyebrow::before, .hero__eyebrow::after { display: none; }
 .occasion:not(.occasion--plain) .occasion__icon { display: none; }
 .menu__checks li::before { content: ""; top: 8px; left: 3px; width: 7px; height: 7px; border-radius: 0; background: var(--copper); transform: rotate(45deg); }
 .menu__dish { border: 0; border-bottom: 1px solid var(--line-strong); border-radius: 0; background: none; }
@@ -1332,15 +1331,6 @@ td, th, .num { font-variant-numeric: tabular-nums; }
 .menu__dish summary { padding: 18px 4px; }
 .menu__dish ul { padding-left: 24px; padding-bottom: 18px; }
 .menu__dish-grid { column-gap: clamp(20px, 3vw, 44px); row-gap: 0; }
-/* Depoimentos: uma fala em destaque e as outras em filetes, sem cartões nem aspas decorativas */
-.quotes-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 0 clamp(32px, 6vw, 96px); align-items: start; }
-.testimonial { padding: 24px 0 0; border: 0; border-top: 1px solid var(--line-strong); background: none; border-radius: 0; gap: 14px; align-content: start; margin-bottom: 28px; }
-.testimonial::before { display: none; }
-.testimonial blockquote { padding-top: 0; }
-.testimonial:first-child { grid-row: 1 / span 3; border-top-color: var(--copper); padding-top: 32px; }
-.testimonial:first-child blockquote p { font-size: clamp(24px, 2.6vw, 34px); line-height: 1.3; }
-.testimonial figcaption strong { font-weight: 600; }
-@media (max-width: 860px) { .quotes-grid { grid-template-columns: minmax(0, 1fr); } .testimonial:first-child { grid-row: auto; } }
 .toast { transition: opacity .2s cubic-bezier(.23,1,.32,1); }
 .toast.is-out { opacity: 0; }
 .menu__dish-grid { align-items: stretch; }
@@ -1359,3 +1349,11 @@ td, th, .num { font-variant-numeric: tabular-nums; }
 }
 .marquee__label { padding-right: 26px; }
 @media (max-width: 760px) { .marquee__dot { display: none; } .marquee__row { gap: 6px 22px; } .marquee__label { padding-right: 0; } }
+
+.hero__scroll { position: absolute; z-index: 2; left: 50%; bottom: 26px; transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; color: #f3e6df; text-decoration: none; font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; opacity: 0.85; }
+.hero__scroll svg { width: 22px; height: 22px; animation: nudge 2s ease-in-out infinite; }
+/* Faixa "Atendemos" centralizada */
+.marquee { justify-content: center; }
+.marquee__window { flex: none; }
+.marquee__row { justify-content: center; padding-right: 0; }
+@media (max-width: 760px) { .marquee { align-items: center; text-align: center; } .marquee__row { justify-content: center; } }
