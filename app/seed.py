@@ -124,10 +124,10 @@ DEMO_TEXTS = {
         "mesa ao último prato servido."
     ),
     "founded_year": None,
-    "city": "",
-    "phone": "",
-    "email": "",
-    "instagram": "",
+    "city": "Rio Verde - GO",
+    "phone": "(64) 98113-1047",
+    "email": "brunoiseoficial@gmail.com",
+    "instagram": "brunoisegastronomia_buffet",
     "faq": [
         {
             "question": "Com quanto tempo de antecedência devo reservar?",
