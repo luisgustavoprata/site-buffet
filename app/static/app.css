@@ -1309,3 +1309,18 @@ td a[href^="mailto:"], td a[href*="wa.me"], td a[href="#/painel"], dd a[href^="m
 td, th, .num { font-variant-numeric: tabular-nums; }
 .chip:active, .tile:active, .icon-btn:active, .link-btn:active { transform: scale(0.97); }
 .icon-btn { transition: background-color .15s, transform .15s; }
+
+/* "O que está incluído": faixa escura editorial, título à esquerda e lista com filetes de cobre */
+.incl { position: relative; isolation: isolate; overflow: hidden; padding-block: clamp(72px, 9vw, 128px); }
+.incl::before { content: ""; position: absolute; inset: 0 0 0 auto; width: min(520px, 48%); z-index: -1; opacity: .16; pointer-events: none; background: url(/static/folhas.webp) center / cover no-repeat; -webkit-mask-image: linear-gradient(to left, #000 25%, transparent); mask-image: linear-gradient(to left, #000 25%, transparent); }
+.incl__grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(32px, 7vw, 112px); align-items: start; }
+.incl__lead { position: sticky; top: 120px; display: grid; gap: 20px; justify-items: start; }
+.incl__lead h2 { font-size: clamp(38px, 4.6vw, 60px); font-weight: 400; line-height: 1.04; color: #fbf3ea; max-width: 12ch; }
+.incl__lead p { margin: 0; color: #dcc6be; font-size: 18px; max-width: 34ch; }
+.incl__list { list-style: none; margin: 0; padding: 0; border-top: 1px solid rgba(226, 170, 126, .35); }
+.incl__item { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 22px; padding: 30px 0; border-bottom: 1px solid rgba(226, 170, 126, .35); }
+.incl__mark { width: 9px; height: 9px; margin-top: 13px; background: var(--copper-light); transform: rotate(45deg); }
+.incl__item h3 { font-size: clamp(24px, 2.4vw, 30px); font-weight: 400; color: #fbf3ea; line-height: 1.15; }
+.incl__item p { margin: 8px 0 0; color: #dcc6be; font-size: 16.5px; max-width: 46ch; }
+@media (hover: hover) { .incl__item { transition: border-color .2s; } .incl__item:hover { border-bottom-color: var(--copper-light); } }
+@media (max-width: 860px) { .incl__grid { grid-template-columns: minmax(0, 1fr); } .incl__lead { position: static; } .incl__item { padding: 24px 0; } }

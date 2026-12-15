@@ -992,11 +992,14 @@ async function renderHome(anchor) {
 
     menuSlot,
 
-    s.included.length > 0 && h("section", { class: "section section--sand", "aria-labelledby": "t-inclui" },
-      h("div", { class: "wrap" },
-        sectionHead("Sem preocupação", "O que está incluído", "Você cuida dos convidados; o resto é com a gente.", "t-inclui"),
-        h("ul", { class: `included included--${s.included.length}` }, s.included.map((item) => h("li", { class: "included__item reveal" },
-          h("span", { class: "included__check", "aria-hidden": "true" }, "✓"),
+    s.included.length > 0 && h("section", { class: "section section--dark incl", "aria-labelledby": "t-inclui" },
+      h("div", { class: "wrap incl__grid" },
+        h("div", { class: "incl__lead reveal" },
+          h("h2", { id: "t-inclui" }, "O que está incluído"),
+          h("p", null, "Você cuida dos convidados; o resto é com a gente."),
+          h("a", { class: "btn btn--light", href: "#/orcamento" }, "Agendar evento")),
+        h("ul", { class: "incl__list" }, s.included.map((item) => h("li", { class: "incl__item reveal" },
+          h("span", { class: "incl__mark", "aria-hidden": "true" }),
           h("div", null, h("h3", null, item.title), item.text && h("p", null, item.text))))))),
 
     h("section", { class: "section section--tight", "aria-labelledby": "t-portfolio" },
