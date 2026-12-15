@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Query, Response, status
 from sqlalchemy import delete, extract, func, select
 from sqlalchemy.orm import Session
 
-from app import finance
+from app import assistant, finance
 from app.deps import OwnerUser, SessionDep, TodayDep
 from app.models import (
     Expense,
@@ -25,6 +25,7 @@ from app.models import (
     StockOut,
 )
 from app.schemas import (
+    AssistantIn,
     ErrorResponse,
     ExpenseCategoryIn,
     ExpenseCategoryOut,
@@ -841,3 +842,15 @@ def import_data(db: Session, payload: FinanceImport) -> dict:
         "stock_out": len(payload.stock_out),
         "expenses": len(payload.expenses),
     }
+
+
+# ---------- Assistente da dona (modo simples) ----------
+
+
+@router.post(
+    "/assistente", summary="Assistente: responde perguntas sobre eventos, finanças e estoque"
+)
+def ask_assistant(payload: AssistantIn, db: SessionDep, _owner: OwnerUser, today: TodayDep) -> dict:
+    """Só a dona. Reconhece o assunto por palavras-chave (sem serviço externo) e responde com os
+    dados da gestão; estimativas avisam que os valores são aproximados."""
+    return assistant.ask(db, payload.question, today)

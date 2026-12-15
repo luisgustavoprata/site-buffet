@@ -19,6 +19,7 @@ const GESTAO_TABS = [
   ["despesas", "Despesas"],
   ["precificacao", "Precificação"],
   ["cardapio", "Cardápio"],
+  ["assistente", "Assistente"],
   ["config", "Configurações"],
 ];
 const GESTAO_LIBS = {
@@ -340,7 +341,7 @@ async function adminGestao(main, sub = "resumo") {
     return;
   }
   const views = { resumo: finResumo, dre: finDre, eventos: finEventos, estoque: finEstoque, compras: finCompras,
-    saidas: finSaidas, despesas: finDespesas, precificacao: finPrecificacao, cardapio: finCardapio, config: finConfig };
+    saidas: finSaidas, despesas: finDespesas, precificacao: finPrecificacao, cardapio: finCardapio, assistente: finAssistente, config: finConfig };
   await views[sub](content, reload);
 }
 
@@ -1343,4 +1344,66 @@ function quoteFinanceLink(quote) {
     } }, "Criar evento na gestão"));
   api.get(`${G}/eventos/do-orcamento/${quote.id}`).then(paint).catch(() => slot.remove());
   return slot;
+}
+
+/* ---------- Assistente (modo simples): pergunta em português, resposta com os dados da gestão ---------- */
+
+const ASSISTANT_CHAT = []; // fica na memória enquanto a página está aberta
+
+async function downloadPurchaseXlsx(p) {
+  await loadLib(GESTAO_LIBS.xlsx);
+  const wb = XLSX.utils.book_new();
+  const ref = p.reference;
+  const rows = [
+    [`Lista de compras para ${p.guests} convidados`],
+    [`Base: evento ${ref.code} (${ref.client}, ${ref.guests} convidados). Valores aproximados: o preço dos insumos muda com frequência.`],
+    [],
+    ["Código", "Insumo", "Unid.", "Precisa", "Em estoque", "Comprar", "Custo unit. (R$)", "Valor (R$)"],
+    ...p.items.map((i, n) => [i.code, i.name, i.unit, i.needed, i.balance, i.to_buy, i.unit_cost, { t: "n", f: `F${n + 5}*G${n + 5}` }]),
+    ["", "", "", "", "", "", "Total", { t: "n", f: `SUM(H5:H${p.items.length + 4})` }],
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws["!cols"] = [10, 34, 8, 11, 12, 11, 16, 14].map((wch) => ({ wch }));
+  XLSX.utils.book_append_sheet(wb, ws, "Lista de compras");
+  XLSX.writeFile(wb, `lista-de-compras-${p.guests}-convidados.xlsx`);
+}
+
+async function finAssistente(content) {
+  const log = h("div", { class: "asst__log", role: "log", "aria-live": "polite" });
+  const input = h("input", { class: "input", type: "text", maxlength: 300, placeholder: "Pergunte sobre eventos, finanças, estoque ou compras…", "aria-label": "Sua pergunta", autocomplete: "off" });
+  const send = h("button", { class: "btn btn--primary", type: "submit" }, "Perguntar");
+  const bubble = (who, ...kids) => { const el = h("div", { class: `asst__msg asst__msg--${who}` }, ...kids); log.append(el); el.scrollIntoView({ block: "nearest" }); return el; };
+  const chips = (list) => h("div", { class: "asst__chips" }, list.map((q) => h("button", { class: "chip", type: "button", onclick: () => ask(q) }, q)));
+  function render(r) {
+    const kids = [h("p", {}, r.answer)];
+    if (r.rows?.length) kids.push(h("div", { class: "asst__table" }, h("table", { class: "table" },
+      h("thead", {}, h("tr", {}, r.columns.map((c) => h("th", {}, c)))),
+      h("tbody", {}, r.rows.map((row) => h("tr", {}, row.map((c) => h("td", {}, String(c)))))))));
+    if (r.note) kids.push(h("p", { class: "asst__note" }, r.note));
+    if (r.purchase?.items?.length) kids.push(h("button", { class: "btn btn--primary", type: "button", onclick: () => downloadPurchaseXlsx(r.purchase).catch((e) => toast(e.message)) }, "Baixar planilha de compras (.xlsx)"));
+    if (r.suggestions?.length) kids.push(chips(r.suggestions));
+    bubble("bot", ...kids);
+  }
+  async function ask(question) {
+    question = question.trim();
+    if (!question) return;
+    input.value = "";
+    bubble("me", question);
+    send.disabled = true;
+    try {
+      const r = await api.post(`${G}/assistente`, { question });
+      ASSISTANT_CHAT.push([question, r]);
+      render(r);
+    } catch (err) {
+      bubble("bot", h("p", { class: "form__error" }, err.message));
+    } finally { send.disabled = false; input.focus(); }
+  }
+  if (ASSISTANT_CHAT.length) ASSISTANT_CHAT.forEach(([q, r]) => { bubble("me", q); render(r); });
+  else bubble("bot", h("p", {}, "Olá, Gracielle. Pergunte sobre eventos por dia, semana, mês ou ano, finanças, estoque, pedidos de orçamento, estimativa de custo por número de convidados ou lista de compras."),
+    chips(["Quais eventos temos esta semana?", "Quanto faturei este mês?", "O que está com estoque baixo?", "Lista de compras para 120 convidados", "Quanto custa um evento para 150 convidados?"]));
+  fill(content, h("section", { class: "dash-card asst" },
+    h("h2", {}, "Assistente"),
+    h("p", { class: "field__hint" }, "Modo simples: entende perguntas comuns e responde com os dados da gestão. Valores de estimativa e de compras são aproximados, porque o preço dos insumos muda com frequência."),
+    log,
+    h("form", { class: "asst__form", onsubmit: (e) => { e.preventDefault(); ask(input.value); } }, input, send)));
 }

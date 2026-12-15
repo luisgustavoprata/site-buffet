@@ -676,3 +676,7 @@ class MenuIn(Input):
 class MenuOut(MenuIn):
     model_config = ConfigDict(extra="ignore")
     updated_at: UtcDatetime | None = None
+
+
+class AssistantIn(BaseModel):
+    question: str = Field(min_length=1, max_length=300, description="Pergunta da dona.")
