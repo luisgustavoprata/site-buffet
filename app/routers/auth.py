@@ -94,6 +94,10 @@ def login(
     # Sem usuário, compara com um hash qualquer mesmo assim: o tempo de resposta
     # não revela se o e-mail tem conta.
     stored = user.password_hash if user else request.app.state.dummy_hash
+    # A verificação da senha é lenta de propósito: solta a conexão do banco antes, para que
+    # muitos logins ao mesmo tempo não esgotem o pool e derrubem o site com erro 500.
+    db.expunge_all()
+    db.close()
     if not verify_password(form.password, stored) or user is None:
         limiter.register_failure(key)
         guard = getattr(request.app.state, "ipguard", None)
