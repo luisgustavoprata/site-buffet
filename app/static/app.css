@@ -1291,7 +1291,7 @@ h1, h2, h3 { text-wrap: balance; }
 
 /* Folhas da identidade nas laterais: uma camada só, fixa na tela, atrás das seções. Sem emendas ao rolar. */
 @media (min-width: 1500px) {
-  body::before, body::after { content: ""; position: fixed; top: 0; bottom: 0; z-index: -1; pointer-events: none; width: calc((100vw - min(1300px, 100vw - 64px)) / 2); background: linear-gradient(rgba(251, 246, 241, .62), rgba(251, 246, 241, .62)), url(/static/laterais.webp) left center / cover no-repeat, var(--side-color, #efe4d9); }
+  body::before, body::after { content: ""; position: fixed; top: 0; bottom: 0; z-index: -1; pointer-events: none; width: calc((100vw - min(1300px, 100vw - 64px)) / 2); background: url(/static/laterais.webp) left center / cover no-repeat, var(--side-color, #efe4d9); }
   body::before { left: 0; }
   body::after { right: 0; transform: scaleX(-1); }
   .section:not(.section--dark) { --side: transparent; }
@@ -1389,3 +1389,7 @@ body:has(.split)::before, body:has(.split)::after { display: none; }
 .asst .field__hint { color: var(--ink-soft); }
 .asst__msg--bot:has(.asst__table) { align-self: stretch; max-width: 100%; }
 .asst__msg--bot .btn { justify-self: start; }
+/* Só no painel: papel de parede lateral mais suave, para não atrapalhar a leitura das tabelas */
+@media (min-width: 700px) {
+  body:has(.admin)::before, body:has(.admin)::after { background: linear-gradient(rgba(251, 246, 241, .62), rgba(251, 246, 241, .62)), url(/static/laterais.webp) left center / cover no-repeat, var(--side-color, #efe4d9); }
+}
