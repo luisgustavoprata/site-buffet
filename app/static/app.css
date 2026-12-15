@@ -37,7 +37,9 @@
 html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation: none !important; transition: none !important; } }
 body {
-  margin: 0; background: var(--bg); color: var(--ink);
+  margin: 0; color: var(--ink);
+  /* Grão de papel: ruído marrom a 5%, quase imperceptível, dá calor ao marfim. */
+  background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .2 0 0 0 0 .15 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='.07'/%3E%3C/svg%3E");
   font-family: var(--text); font-size: 16px; line-height: 1.6;
   -webkit-font-smoothing: antialiased;
 }
@@ -647,7 +649,9 @@ h1 em, h2 em, .hero__title em { font-family: var(--display); font-weight: 400; c
 .review .link-btn { font-size: 13px; flex: none; }
 
 /* Rodapé */
-.footer { background: var(--ink); color: #dcc6be; border-top: 0; padding-top: 72px; }
+.footer { background: var(--ink); color: #dcc6be; border-top: 0; padding-top: 72px; position: relative; isolation: isolate; }
+/* Folhas da identidade do cardápio, em tom sobre tom. */
+.footer::before { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: min(460px, 46%); z-index: -1; opacity: .24; pointer-events: none; background: url(/static/folhas.webp) center / cover no-repeat; -webkit-mask-image: linear-gradient(to left, #000 30%, transparent); mask-image: linear-gradient(to left, #000 30%, transparent); }
 .footer .brand, .footer .brand:visited { color: #fff !important; }
 .footer h4 { color: #a88f86; }
 .footer a { color: #f3e6df; }
