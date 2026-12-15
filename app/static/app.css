@@ -372,7 +372,7 @@ dialog.modal::backdrop { background: rgba(32, 12, 10, 0.55); }
 .modal__head h2 { font-size: 26px; }
 .modal__body { padding: 4px 24px 24px; }
 
-.toasts { position: fixed; z-index: 100; bottom: 20px; left: 50%; transform: translateX(-50%); display: grid; gap: 8px; width: min(440px, calc(100vw - 32px)); }
+.toasts { position: fixed; z-index: 100; bottom: max(20px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: grid; gap: 8px; width: min(440px, calc(100vw - 32px)); }
 .toast { padding: 13px 18px; border-radius: 12px; background: var(--ink); color: #fff; font-weight: 500; box-shadow: var(--shadow-pop); animation: toast-in 0.2s ease-out; }
 .toast--error { background: var(--danger); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
@@ -842,7 +842,7 @@ dialog.modal--sheet .tiles { grid-template-columns: repeat(auto-fill, minmax(120
 .push-card__actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .push-card__actions:empty { display: none; }
 
-.push-invite { position: fixed; z-index: 80; right: 20px; bottom: 20px; width: min(420px, calc(100vw - 32px)); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; padding: 18px; border-radius: 18px; background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow-pop); animation: invite-in .35s ease-out; }
+.push-invite { position: fixed; z-index: 80; right: 20px; bottom: max(20px, env(safe-area-inset-bottom)); width: min(420px, calc(100vw - 32px)); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; padding: 18px; border-radius: 18px; background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow-pop); animation: invite-in .35s ease-out; }
 .push-invite strong { display: block; font-size: 16px; margin-bottom: 2px; }
 .push-invite p { font-size: 14px; color: var(--ink-soft); line-height: 1.45; }
 .push-invite__actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 10px; }
@@ -895,7 +895,7 @@ dialog.modal--sheet .tiles { grid-template-columns: repeat(auto-fill, minmax(120
 }
 .dash-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding-bottom: 14px; border-bottom: 1px solid var(--d-line); }
 .dash-brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.dash-brand img { width: 44px; height: 44px; border-radius: 50%; box-shadow: 0 0 0 1px var(--d-line-2), 0 0 22px rgba(217, 146, 95, .35); }
+.dash-brand img { width: 44px; height: 44px; border-radius: 50%; box-shadow: 0 0 0 1px var(--d-line-2), 0 6px 18px rgba(217, 146, 95, .28); }
 .dash-brand strong { display: block; font-family: var(--display); font-weight: 500; font-size: 20px; line-height: 1.1; }
 .dash-brand span { display: block; margin-top: 2px; font-size: 11px; font-weight: 600; letter-spacing: .22em; text-transform: uppercase; color: var(--d-copper); }
 .dash-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
@@ -1003,7 +1003,7 @@ dialog.modal--sheet .tiles { grid-template-columns: repeat(auto-fill, minmax(120
 .faq__item .prose { padding: 0 22px 20px; color: var(--ink-soft); }
 
 /* Botão do WhatsApp */
-.wa-float { position: fixed; right: 18px; bottom: 18px; z-index: 60; display: inline-flex; align-items: center; gap: 8px; padding: 12px 18px 12px 14px; border-radius: 999px; background: #1f8f4e; color: #fff; font-weight: 600; text-decoration: none; box-shadow: 0 10px 28px -8px rgba(15, 70, 38, 0.6); font-size: 15px; }
+.wa-float { position: fixed; right: 18px; bottom: max(18px, env(safe-area-inset-bottom)); z-index: 60; display: inline-flex; align-items: center; gap: 8px; padding: 12px 18px 12px 14px; border-radius: 999px; background: #1f8f4e; color: #fff; font-weight: 600; text-decoration: none; box-shadow: 0 10px 28px -8px rgba(15, 70, 38, 0.6); font-size: 15px; }
 .wa-float svg { width: 24px; height: 24px; }
 @media (hover: hover) { .wa-float:hover { background: #187a42; } }
 .wa-float:focus-visible { outline: 3px solid var(--copper-light); outline-offset: 2px; }
@@ -1297,3 +1297,9 @@ h1, h2, h3 { text-wrap: balance; }
   body::after { right: 0; transform: scaleX(-1); }
   .section:not(.section--dark) { --side: transparent; }
 }
+
+/* Alvos de toque: links e resumos com pelo menos ~32 px de altura clicável. */
+.account-link { min-height: 40px; }
+.link-arrow, .back, .dash-muted[href] { min-height: 36px; display: inline-flex; align-items: center; }
+summary { min-height: 36px; }
+td a[href^="mailto:"], td a[href*="wa.me"], td a[href="#/painel"], dd a[href^="mailto:"], dd a[href*="wa.me"] { display: inline-block; padding: 7px 0; }

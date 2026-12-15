@@ -825,7 +825,6 @@ function countUp(el, target) {
 
 function sectionHead(eyebrow, title, lede, id, center = false) {
   return h("div", { class: `section__head reveal${center ? " section__head--center" : ""}` },
-    h("p", { class: "eyebrow" }, eyebrow),
     h("h2", { class: "section__title", id }, title),
     lede && h("p", { class: "section__lede" }, lede));
 }
@@ -849,7 +848,6 @@ function renderNotFound() {
   document.title = `Página não encontrada | ${state.site.business_name}`;
   publicPage(h("section", { class: "section" },
     h("div", { class: "wrap legal prose" },
-      h("p", { class: "eyebrow" }, "Erro 404"),
       h("h1", null, "Não encontramos esta página"),
       h("p", null, "O endereço pode ter mudado ou ter sido digitado errado. Que tal voltar para o início ou ver os eventos que já servimos?"),
       h("p", { class: "legal__actions" },
@@ -865,7 +863,6 @@ function renderPrivacy() {
   const block = (title, ...text) => [h("h2", null, title), ...text.map((t) => h("p", null, t))];
   publicPage(h("section", { class: "section" },
     h("div", { class: "wrap legal prose" },
-      h("p", { class: "eyebrow" }, "LGPD"),
       h("h1", null, "Política de privacidade"),
       h("p", null, `Esta página explica, em linguagem simples, quais dados a ${s.business_name} guarda neste site, para quê e como você pode pedir para ver, corrigir ou apagar os seus dados.`),
       block("Quais dados guardamos",
@@ -972,7 +969,6 @@ async function renderHome(anchor) {
             img(s.owner_image_id, s.owner_name),
             s.founded_year && h("figcaption", { class: "about__badge" }, h("small", null, "Desde"), s.founded_year)),
           h("div", { class: "about__text reveal" },
-            h("p", { class: "eyebrow" }, "Quem cozinha para você"),
             h("h2", { class: "about__name", id: "t-sobre" }, s.owner_name || "Sobre mim"),
             s.owner_role && h("p", { class: "about__role" }, s.owner_role),
             readMore(h("div", { class: "prose" }, paragraphsWithCap(s.bio)), s.bio),
@@ -1038,7 +1034,6 @@ async function renderHome(anchor) {
     h("section", { class: "cta-band", "aria-labelledby": "t-cta" },
       (s.hero_image_id || s.history_image_id) && h("img", { src: media(s.hero_image_id || s.history_image_id), alt: "", loading: "lazy" }),
       h("div", { class: "wrap cta-band__inner reveal" },
-        h("p", { class: "eyebrow" }, "Vamos conversar?"),
         h("h2", { id: "t-cta" }, "Conte como você imagina a sua festa"),
         h("a", { class: "btn btn--light btn--lg", href: "#/orcamento" }, "Agendar evento"))),
   ], { over: Boolean(s.hero_image_id) });
@@ -1184,7 +1179,6 @@ async function renderPortfolio(query) {
   const grid = h("div", { class: "event-grid" }, loading());
   publicPage(h("div", { class: "wrap", style: "padding-bottom:96px" },
     h("div", { class: "page-head page-head--center" },
-      h("p", { class: "eyebrow" }, "Portfólio"),
       h("h1", null, "Eventos que ", h("em", null, "já servimos")),
       h("p", { class: "section__lede" }, "Clique em um evento para ver todas as fotos.")),
     chips, grid));
@@ -1588,7 +1582,6 @@ function renderAuth(mode, query) {
   splitPage(aside[0], aside[1],
     h("div", { class: "panel-card panel-card--auth" },
       h("div", { class: "panel-card__head" },
-        h("p", { class: "eyebrow" }, "Área do cliente"),
         h("h1", null, isLogin ? "Bem-vindo(a) de volta" : "Crie sua conta em 1 minuto")),
       h("div", { class: "tabs", role: "tablist", "aria-label": "Entrar ou criar conta" },
         h("button", { type: "button", role: "tab", "aria-selected": String(isLogin), onclick: () => go(`/entrar${suffix}`) }, "Já tenho conta"),
@@ -1623,7 +1616,7 @@ function renderQuoteForm() {
       h("input", { type: "radio", name: "event_type", value: t, class: "sr-only" }),
       h("span", { class: "tile__icon" }, eventIcon(t)), h("span", null, t))));
 
-  const guests = h("input", { class: "input stepper__input", id: "f-guests", name: "guests", type: "number", min: 1, inputmode: "numeric", autocomplete: "off", placeholder: "0" });
+  const guests = h("input", { class: "input stepper__input", id: "f-guests", name: "guests", type: "number", min: 1, inputmode: "numeric", autocomplete: "off", placeholder: "ex.: 80" });
   const bump = (d) => {
     guests.value = Math.max(1, (Number(guests.value) || 0) + d);
     guests.dispatchEvent(new Event("input"));
@@ -1853,7 +1846,7 @@ async function renderAccount(openId) {
   const u = state.user;
   fill(area,
     h("div", { class: "account__head" },
-      h("div", null, h("p", { class: "eyebrow" }, "Minha conta"), h("h1", null, `Olá, ${u.name.split(" ")[0]}`)),
+      h("div", null, h("h1", null, `Olá, ${u.name.split(" ")[0]}`)),
       h("div", { style: "display:flex;gap:10px;flex-wrap:wrap" },
         h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: editProfile }, "Meus dados"),
         h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: changePassword }, "Trocar senha"),
@@ -2248,7 +2241,7 @@ async function adminQuotes(main, openId) {
 
   fill(main,
     h("div", { class: "admin__head" },
-      h("div", null, h("p", { class: "eyebrow" }, "Painel"), h("h1", null, "Pedidos de orçamento"))),
+      h("div", null, h("h1", null, "Pedidos de orçamento"))),
     inbox);
 
   async function load() {
@@ -2333,7 +2326,7 @@ async function adminPortfolio(main) {
   const list = h("div", { class: "admin-events" }, loading());
   fill(main,
     h("div", { class: "admin__head" },
-      h("div", null, h("p", { class: "eyebrow" }, "Painel"), h("h1", null, "Portfólio")),
+      h("div", null, h("h1", null, "Portfólio")),
       h("button", { class: "btn btn--primary", type: "button", onclick: () => eventEditor(null, load) }, "Publicar evento")),
     h("p", { class: "muted" }, "Os eventos aparecem no site em ordem de data, do mais recente para o mais antigo. A primeira foto de cada evento é a capa."),
     list);
@@ -2542,7 +2535,7 @@ async function adminSite(main) {
 
   fill(main,
     h("div", { class: "admin__head" },
-      h("div", null, h("p", { class: "eyebrow" }, "Painel"), h("h1", null, "Textos e fotos do site")),
+      h("div", null, h("h1", null, "Textos e fotos do site")),
       h("a", { class: "btn btn--ghost", href: "#/", target: "_blank" }, "Ver o site")),
 
     textForm("Capa", [
@@ -2695,7 +2688,7 @@ async function adminPush(main) {
   const stat = (n, label) => h("div", { class: "push-stat" }, h("strong", null, NUMBER.format(n)), h("span", null, label));
   fill(main,
     h("div", { class: "admin__head" },
-      h("div", null, h("p", { class: "eyebrow" }, "Painel"), h("h1", null, "Notificações"))),
+      h("div", null, h("h1", null, "Notificações"))),
     h("p", { class: "muted", style: "max-width:720px" },
       `Os clientes que ativam as notificações recebem ${plural(d.per_day, "mensagem", "mensagens")} por dia, em horários sorteados entre ${d.start_hour}h e ${d.end_hour}h (horário de Brasília). Depois das ${d.end_hour}h nada é enviado.`),
     h("p", { class: "muted", style: "max-width:720px" },
@@ -2762,7 +2755,7 @@ async function adminClients(main) {
   const search = h("input", { class: "input", type: "search", autocomplete: "off", spellcheck: false, placeholder: "Buscar por nome, e-mail ou cidade", "aria-label": "Buscar cliente", style: "max-width:420px" });
   fill(main,
     h("div", { class: "admin__head" },
-      h("div", null, h("p", { class: "eyebrow" }, "Painel"), h("h1", null, "Clientes cadastrados"))),
+      h("div", null, h("h1", null, "Clientes cadastrados"))),
     search, area);
 
   async function load() {

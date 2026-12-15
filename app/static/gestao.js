@@ -324,7 +324,7 @@ async function adminGestao(main, sub = "resumo") {
   const quick = (label, fn) => h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: fn }, `+ ${label}`);
   fill(main,
     h("div", { class: "admin__head" },
-      h("div", null, h("p", { class: "eyebrow" }, "Painel"), h("h1", null, "Gestão")),
+      h("div", null, h("h1", null, "Gestão")),
       h("div", { class: "fin-quick", role: "group", "aria-label": "Lançamentos rápidos" },
         quick("Compra", () => stockInForm(null, reload)),
         quick("Saída", () => stockOutForm(null, reload)),
@@ -348,7 +348,7 @@ async function adminGestao(main, sub = "resumo") {
 
 async function finResumo(content) {
   const COLORS = { line: "rgba(214,150,108,.14)", muted: "#c4a493", copper: "#d9925f", wine: "#b8261b", wineLight: "#e0604a", cream: "#fbf3ea", ok: "#7fd6a4", panel: "#1d0a08" };
-  const PAL = ["#d9925f", "#b8261b", "#f2c48d", "#fbf3ea", "#e0604a", "#8c3a2b", "#c9a27e", "#ff9f7a", "#7fd6a4", "#a8746b", "#e8d5c4", "#d4483a", "#6e4b3e"];
+  const PAL = ["#d9925f", "#b8261b", "#f2c48d", "#8fb8c9", "#e0604a", "#8c3a2b", "#c9a27e", "#ff9f7a", "#7fd6a4", "#a8746b", "#e8d5c4", "#d4483a", "#6e4b3e"];
   const alpha = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
 
   const kpi = (label, accent) => {
@@ -508,7 +508,7 @@ async function finResumo(content) {
       const g = sim.guests || 1;
       const comp = [...r.breakdown.map((b) => ({ name: b.label.replace(" (insumos)", "").replace(" e custos diretos", "").replace("Rateio de custos fixos", "Custos fixos").replace(" e limpeza", ""), value: b.per_guest })),
         { name: "Impostos", value: r.taxes / g }, { name: "Lucro", value: r.profit / g }].filter((x) => x.value > 0);
-      const compColor = { Comida: "#d9925f", Bebidas: "#b8261b", "Descartáveis": "#f2c48d", "Mão de obra": "#fbf3ea", "Custos fixos": "#e0604a", Impostos: "#8a6f66", Lucro: COLORS.ok };
+      const compColor = { Comida: "#d9925f", Bebidas: "#b8261b", "Descartáveis": "#f2c48d", "Mão de obra": "#8fb8c9", "Custos fixos": "#e0604a", Impostos: "#a79a92", Lucro: COLORS.ok };
       K.preco.val.textContent = BRL.format(r.suggested_per_guest);
       K.preco.sub.textContent = `${INT.format(sim.guests)} convidados · lucro ${BRL0.format(r.charged.profit)}`;
       C.prec.centerVal.textContent = BRL.format(r.suggested_per_guest);
