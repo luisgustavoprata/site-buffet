@@ -1365,3 +1365,9 @@ td, th, .num { font-variant-numeric: tabular-nums; }
 }
 .dash-card h2 { flex-wrap: wrap; min-width: 0; }
 .dash-chart { max-width: 100%; overflow: hidden; }
+
+/* Entrar / cadastro / orçamento: lado do formulário em papel, formulário num cartão fino; sem a textura lateral da página */
+body:has(.split)::before, body:has(.split)::after { display: none; }
+.split__main { position: relative; isolation: isolate; background: var(--bg); }
+.split__main::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: url(/static/papel.svg) 0 0 / 300px 300px repeat fixed; opacity: .5; }
+.panel-card--auth { padding: clamp(24px, 3.2vw, 44px); background: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: 0 1px 2px rgba(42, 22, 20, .05), 0 28px 56px -28px rgba(42, 22, 20, .22); }
