@@ -139,7 +139,8 @@ function whatsappLink(phone) {
 function toast(message, kind = "info") {
   const el = h("div", { class: `toast${kind === "error" ? " toast--error" : ""}`, role: kind === "error" ? "alert" : "status" }, message);
   document.getElementById("toasts").append(el);
-  setTimeout(() => el.remove(), 4200);
+  setTimeout(() => el.classList.add("is-out"), 4000);
+  setTimeout(() => el.remove(), 4220);
 }
 
 const loading = () => h("div", { class: "loading", role: "status" }, h("div", { class: "spinner", "aria-label": "Carregando" }));
@@ -781,13 +782,6 @@ function eventIcon(type) {
 const firstName = (name, fallback = "") => (name ? name.split(" ")[0] : fallback);
 const NUMBER = new Intl.NumberFormat("pt-BR");
 
-/** Título com a parte depois da última vírgula em itálico: "Sua festa…, *e serviço…*". */
-function accentTitle(text) {
-  const cut = text.lastIndexOf(",");
-  if (cut < 8 || cut > text.length - 6) return text;
-  return [text.slice(0, cut + 1), " ", h("em", null, text.slice(cut + 1).trim())];
-}
-
 /** Anima a entrada dos blocos marcados com .reveal e os contadores com [data-count]. */
 function animateOnScroll(scope = document) {
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -944,12 +938,12 @@ async function renderHome(anchor) {
       s.hero_image_id ? h("img", { class: "hero__img", src: media(s.hero_image_id), alt: "", fetchpriority: "high" }) : null,
       h("div", { class: "wrap hero__content" },
         s.tagline && h("p", { class: "hero__eyebrow" }, h("span", null, s.tagline)),
-        h("h1", { class: "hero__title" }, accentTitle(s.hero_title || s.business_name)),
+        h("h1", { class: "hero__title" }, s.hero_title || s.business_name),
         s.hero_text && h("p", { class: "hero__text" }, s.hero_text),
         h("div", { class: "hero__actions" },
           h("a", { class: "btn btn--primary btn--lg", href: "#/orcamento" }, "Agendar evento"),
           h("a", { class: "btn btn--outline-light btn--lg", href: "#/portfolio" }, "Ver portfólio"))),
-      h("a", { class: "hero__scroll", href: "#/sobre", "aria-label": "Conhecer mais" }, h("span", null, "Conheça"), icon("down"))),
+    ),
 
     stats.length > 0 && h("section", { class: "stats", "aria-label": "Em números" },
       h("div", { class: "wrap stats__grid" },
@@ -961,7 +955,7 @@ async function renderHome(anchor) {
       h("span", { class: "marquee__label" }, "Atendemos"),
       h("p", { class: "sr-only" }, `Atendemos: ${marqueeWords.join(", ")}.`),
       h("div", { class: "marquee__window", "aria-hidden": "true" },
-        h("div", { class: "marquee__track" }, marqueeRow(), marqueeRow()))),
+        marqueeRow())),
 
     h("section", { class: "section", id: "sobre", "aria-labelledby": "t-sobre" },
       h("div", { class: "wrap" },
@@ -1455,7 +1449,7 @@ function splitPage(asideTitle, asideText, content, { minimal = false, form = fal
       s.hero_image_id && h("img", { src: media(s.hero_image_id), alt: "" }),
       h("div", null,
         s.tagline && h("p", { class: "eyebrow" }, s.tagline),
-        h("h2", null, accentTitle(asideTitle)),
+        h("h2", null, asideTitle),
         h("p", null, asideText))),
     h("div", { class: "split__main" }, content)));
 }

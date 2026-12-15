@@ -243,12 +243,8 @@ def seed_demo(db: Session, today: date, iterations: int) -> None:
     )
     db.add_all(
         [
-            BioPhoto(
-                image_id=_image(db, "mesa-posta"), caption="Cada mesa é montada por nós", position=1
-            ),
-            BioPhoto(
-                image_id=_image(db, "evento-coquetel"), caption="Canapés feitos no dia", position=2
-            ),
+            BioPhoto(image_id=_image(db, "mesa-posta"), position=1),
+            BioPhoto(image_id=_image(db, "evento-coquetel"), position=2),
         ]
     )
 
