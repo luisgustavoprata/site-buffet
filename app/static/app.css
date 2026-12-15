@@ -1357,3 +1357,9 @@ td, th, .num { font-variant-numeric: tabular-nums; }
 .marquee__window { flex: none; }
 .marquee__row { justify-content: center; padding-right: 0; }
 @media (max-width: 760px) { .marquee { align-items: center; text-align: center; } .marquee__row { justify-content: center; } }
+
+/* Coluna central com areia bem suave: um único padrão fixo na tela, sem emenda entre seções */
+@media (min-width: 700px) {
+  .section:not(.section--dark) > .wrap { position: relative; }
+  .section:not(.section--dark)::before { background: url(/static/areia.svg) 0 0 / 240px 240px repeat fixed; opacity: .55; }
+}
