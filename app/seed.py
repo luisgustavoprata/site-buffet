@@ -95,8 +95,8 @@ def _image(db: Session, name: str) -> int:
     return image.id
 
 
-# Textos de exemplo. Nome e marca são da Brunoise Gastronomia; a história, a chef e os
-# eventos são ilustrativos e devem ser trocados pela dona no painel.
+# Textos de exemplo. Nome, marca e a história da chef Grazi são da Brunoise Gastronomia; a
+# história do nome e os eventos são ilustrativos e devem ser trocados pela dona no painel.
 DEMO_TEXTS = {
     "business_name": "Brunoise Gastronomia",
     "tagline": "Gastronomia para os dias mais importantes",
@@ -105,16 +105,14 @@ DEMO_TEXTS = {
         "Casamentos, aniversários e eventos de empresa com cardápio feito sob medida, "
         "do primeiro canapé ao último cafezinho."
     ),
-    "owner_name": "Helena Duarte",
-    "owner_role": "Chef e fundadora",
+    "owner_name": "Grazi",
+    "owner_role": "Chef de cozinha",
     "bio": (
-        "Cresci na cozinha da minha avó, ajudando a abrir massa antes de saber escrever o "
-        "meu nome. Foi lá que aprendi que comida boa é a que faz as pessoas ficarem mais um "
-        "pouco à mesa.\n\n"
-        "Me formei em Gastronomia, trabalhei em restaurantes e cozinhas de hotel e, em cada "
-        "evento, pensava em como seria servir aquela comida com o carinho de casa. Hoje cuido "
-        "pessoalmente de cada cardápio: converso com você, provo junto e acompanho a festa do "
-        "início ao fim."
+        "Natural de Rio Verde-GO, Grazi cresceu em meio à simplicidade e desafios, mas com "
+        "um grande sonho: ser chef de cozinha.\n\n"
+        "Inspirada pelas deliciosas receitas caseiras da mãe e das avós, ela venceu "
+        "obstáculos, formou-se em Gastronomia e hoje compartilha sua paixão através de "
+        "pratos que unem sabor, tradição e requinte."
     ),
     "history_title": "Por que Brunoise",
     "history": (
