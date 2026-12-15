@@ -1400,7 +1400,7 @@ async function finAssistente(content) {
   }
   if (ASSISTANT_CHAT.length) ASSISTANT_CHAT.forEach(([q, r]) => { bubble("me", q); render(r); });
   else bubble("bot", h("p", {}, "Olá, Gracielle. Pergunte sobre eventos por dia, semana, mês ou ano, finanças, estoque, pedidos de orçamento, estimativa de custo por número de convidados ou lista de compras."),
-    chips(["Quais eventos temos esta semana?", "Quanto faturei este mês?", "O que está com estoque baixo?", "Lista de compras para 120 convidados", "Quanto custa um evento para 150 convidados?"]));
+    chips(["Quais eventos temos esta semana?", "Quanto faturei este mês?", "O que está com estoque baixo?", "Lista de compras para 120 convidados", "Quanto custa um evento para 150 convidados?", "Qual o próximo evento?", "Quais clientes estão esperando resposta?", "Quanto gastei por categoria este mês?", "Qual foi o evento mais lucrativo do ano?", "Quais foram as perdas do mês passado?"]));
   fill(content, h("section", { class: "dash-card asst" },
     h("h2", {}, "Assistente"),
     h("p", { class: "field__hint" }, "Modo simples: entende perguntas comuns e responde com os dados da gestão. Valores de estimativa e de compras são aproximados, porque o preço dos insumos muda com frequência."),

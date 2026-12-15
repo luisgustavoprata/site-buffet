@@ -123,3 +123,38 @@ def test_unknown_questions_get_examples(client, owner):
     answer = ask(client, owner, "qual a capital da França")
     assert answer["answer"].startswith("Não entendi")
     assert len(answer["suggestions"]) >= 5
+
+
+def test_expenses_purchases_and_losses(client, owner, gestao):  # noqa: F811
+    cats = gestao.get("/categorias")
+    gestao.post("/despesas", entry_date="2030-01-05", category_id=cats[0]["id"], amount=1000)
+    gestao.post("/despesas", entry_date="2030-01-06", category_id=cats[1]["id"], amount=500)
+    out = ask(client, owner, "Quanto gastei por categoria este mês?")
+    assert "R$ 1.500,00" in out["answer"]
+    assert out["rows"][0][2] == "67%"
+    item = gestao.item()
+    gestao.post(
+        "/compras",
+        entry_date="2030-01-04",
+        item_id=item["id"],
+        quantity=10,
+        unit_cost=90,
+        supplier="Frigorífico Boi Bom",
+    )
+    buy = ask(client, owner, "Quanto comprei por fornecedor este mês?")
+    assert "R$ 900,00" in buy["answer"] and buy["rows"][0][0] == "Frigorífico Boi Bom"
+    gestao.post("/saidas", entry_date="2030-01-06", item_id=item["id"], quantity=2, kind="perda")
+    assert "Perdas em este mês" in ask(client, owner, "Quais foram as perdas do mês?")["answer"]
+    assert "Não há perdas" in ask(client, owner, "perdas em março de 2029")["answer"]
+
+
+def test_ranking_next_event_and_waiting_messages(client, owner, gestao):  # noqa: F811
+    gestao.event(event_date="2030-01-10", client="Família Andrade", guests=100)
+    gestao.event(event_date="2030-01-20", client="Marina Souza", guests=50, status="confirmado")
+    best = ask(client, owner, "Qual foi o evento mais lucrativo do ano?")
+    assert "Família Andrade" in best["answer"]
+    top = ask(client, owner, "Quais são os melhores clientes?")
+    assert top["rows"][0][0] == "Família Andrade"
+    nxt = ask(client, owner, "Qual o próximo evento?")
+    assert "Família Andrade" in nxt["answer"] and "3 dia(s)" in nxt["answer"]
+    assert "Nenhum cliente" in ask(client, owner, "clientes esperando resposta")["answer"]

@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import finance
-from app.models import FinanceEvent, Quote, QuoteStatus, StockOut
+from app.models import Expense, FinanceEvent, Message, Quote, QuoteStatus, StockIn, StockOut
 
 DISCLAIMER = (
     "Valor aproximado: o preço dos insumos muda com frequência. Confirme com cotações atuais "
@@ -50,6 +50,13 @@ HELP = [
     "Quanto custa um evento para 150 convidados?",
     "Lista de compras para 120 convidados",
     "Tem pedido de orçamento novo?",
+    "Qual o próximo evento?",
+    "Quais clientes estão esperando resposta?",
+    "Quanto gastei por categoria este mês?",
+    "Quanto comprei por fornecedor este mês?",
+    "Quais foram as perdas do mês passado?",
+    "Qual foi o evento mais lucrativo do ano?",
+    "Quais são os melhores clientes?",
 ]
 
 
@@ -534,6 +541,162 @@ def shopping_answer(db: Session, q: str, today: date, guests: int | None) -> dic
     )
 
 
+# ---------- Mais perguntas: despesas, compras, perdas, ranking, próximo evento ----------
+
+
+def _month_or(q: str, today: date):
+    period = parse_period(q, today)
+    if period:
+        return period[0], period[1], period[2]
+    s, e = _month_range(today.year, today.month)
+    return s, e, "este mês"
+
+
+def _group(rows, key, amount):
+    totals: dict[str, float] = {}
+    for r in rows:
+        totals[key(r) or "Sem informação"] = totals.get(key(r) or "Sem informação", 0.0) + amount(r)
+    return sorted(totals.items(), key=lambda kv: -kv[1])
+
+
+def expenses_answer(db: Session, q: str, today: date) -> dict:
+    start, end, label = _month_or(q, today)
+    rows = list(db.scalars(select(Expense).where(Expense.entry_date.between(start, end))))
+    if not rows:
+        return _reply(f"Não há despesas lançadas em {label}.")
+    total = sum(r.amount for r in rows)
+    by_cat = _group(rows, lambda r: r.category.name, lambda r: r.amount)
+    return _reply(
+        f"Despesas em {label}: {brl(total)}. A maior categoria é {by_cat[0][0]} "
+        f"({brl(by_cat[0][1])}).",
+        ["Categoria", "Valor", "% do total"],
+        [[n, brl(v), f"{v / total * 100:.0f}%"] for n, v in by_cat],
+    )
+
+
+def purchases_answer(db: Session, q: str, today: date) -> dict:
+    start, end, label = _month_or(q, today)
+    rows = list(db.scalars(select(StockIn).where(StockIn.entry_date.between(start, end))))
+    if not rows:
+        return _reply(f"Não há compras de insumos lançadas em {label}.")
+    total = sum(r.quantity * r.unit_cost for r in rows)
+    by_sup = _group(rows, lambda r: r.supplier, lambda r: r.quantity * r.unit_cost)
+    return _reply(
+        f"Compras de insumos em {label}: {brl(total)} em {len(rows)} lançamentos. "
+        f"Maior fornecedor: {by_sup[0][0]} ({brl(by_sup[0][1])}).",
+        ["Fornecedor", "Valor", "% do total"],
+        [[n, brl(v), f"{v / total * 100:.0f}%"] for n, v in by_sup],
+    )
+
+
+def losses_answer(db: Session, q: str, today: date) -> dict:
+    start, end, label = _month_or(q, today)
+    rows = list(
+        db.scalars(
+            select(StockOut).where(
+                StockOut.kind == "perda", StockOut.entry_date.between(start, end)
+            )
+        )
+    )
+    if not rows:
+        return _reply(f"Não há perdas ou desperdício lançados em {label}.")
+    total = sum(r.quantity * r.unit_cost for r in rows)
+    table = [
+        [fdate(r.entry_date), r.item.name, f"{qty(r.quantity)} {r.item.unit}",
+         brl(r.quantity * r.unit_cost), r.note]
+        for r in rows
+    ]  # fmt: skip
+    return _reply(
+        f"Perdas em {label}: {brl(total)} em {len(rows)} lançamentos.",
+        ["Data", "Insumo", "Quantidade", "Valor", "Observação"],
+        table,
+    )
+
+
+def ranking_answer(db: Session, q: str, today: date) -> dict:
+    period = parse_period(q, today)
+    query = select(FinanceEvent).where(FinanceEvent.status == "realizado")
+    label = "todos os eventos realizados"
+    if period:
+        query = query.where(FinanceEvent.event_date.between(period[0], period[1]))
+        label = period[2]
+    events = list(db.scalars(query))
+    if not events:
+        return _reply(f"Não há eventos realizados para {label}.")
+    results = finance.event_results(db, events)
+    if re.search(r"cliente|contratou|fidel", q):
+        by = _group(events, lambda e: e.client, lambda e: results[e.id]["gross"])
+        counts = {n: sum(1 for e in events if e.client == n) for n, _ in by}
+        return _reply(
+            f"Clientes que mais geraram receita ({label}): {by[0][0]} lidera com {brl(by[0][1])}.",
+            ["Cliente", "Eventos", "Receita bruta"],
+            [[n, counts[n], brl(v)] for n, v in by[:10]],
+        )
+    ranked = sorted(events, key=lambda e: -results[e.id]["contribution"])[:10]
+    table = [
+        [e.code, fdate(e.event_date), e.client, e.guests, brl(results[e.id]["gross"]),
+         brl(results[e.id]["contribution"])]
+        for e in ranked
+    ]  # fmt: skip
+    best = ranked[0]
+    return _reply(
+        f"Evento mais lucrativo ({label}): {best.code}, {best.client}, "
+        f"com contribuição de {brl(results[best.id]['contribution'])} "
+        "(receita menos insumos e custos diretos).",
+        ["Evento", "Data", "Cliente", "Convidados", "Receita bruta", "Contribuição"],
+        table,
+    )
+
+
+def next_event_answer(db: Session, today: date) -> dict:
+    e = db.scalars(
+        select(FinanceEvent)
+        .where(FinanceEvent.event_date >= today, FinanceEvent.status != "cancelado")
+        .order_by(FinanceEvent.event_date, FinanceEvent.id)
+    ).first()
+    if e is None:
+        return _reply("Não há eventos futuros cadastrados.")
+    days = (e.event_date - today).days
+    when = "hoje" if days == 0 else f"em {days} dia(s)"
+    return _reply(
+        f"O próximo evento é {when}: {e.client} ({e.event_type}), "
+        f"{fdate(e.event_date)} ({WEEKDAYS[e.event_date.weekday()]}), {e.guests} convidados, "
+        f"situação {STATUS.get(e.status, e.status).lower()}."
+    )
+
+
+def _snippet(m) -> str:
+    if m is None:
+        return "Sem mensagem"
+    return m.body[:60] + ("…" if len(m.body) > 60 else "")
+
+
+def messages_answer(db: Session) -> dict:
+    waiting = []
+    for quote in db.scalars(
+        select(Quote).where(
+            Quote.status.in_([QuoteStatus.NEW, QuoteStatus.TALKING, QuoteStatus.PROPOSAL])
+        )
+    ):
+        last = db.scalars(
+            select(Message).where(Message.quote_id == quote.id).order_by(Message.id.desc())
+        ).first()
+        if last is None or not last.from_owner:
+            waiting.append((quote, last))
+    if not waiting:
+        return _reply("Nenhum cliente está esperando resposta.")
+    table = [
+        [q.client.name, fdate(q.event_date), q.event_type,
+         _snippet(last)]
+        for q, last in waiting
+    ]  # fmt: skip
+    return _reply(
+        f"{len(waiting)} cliente(s) esperando resposta.",
+        ["Cliente", "Evento", "Tipo", "Última mensagem"],
+        table,
+    )
+
+
 # ---------- Entrada ----------
 
 
@@ -545,6 +708,19 @@ def ask(db: Session, question: str, today: date) -> dict:
         "lista de compra", "o que comprar", "comprar para", "compras para", "planilha de compra"
     ):
         out = shopping_answer(db, q, today, guests)
+    elif has("proximo evento", "proxima festa", "quando e o proximo"):
+        out = next_event_answer(db, today)
+    elif has("esperando resposta", "sem resposta", "nao respondi", "mensagem", "mensagens"):
+        out = messages_answer(db)
+    elif has("lucrativ", "melhor evento", "melhores eventos", "melhores clientes", "mais contratou",
+             "clientes que mais", "ranking"):  # fmt: skip
+        out = ranking_answer(db, q, today)
+    elif has("perda", "perdas", "desperdicio", "estragou"):
+        out = losses_answer(db, q, today)
+    elif has("fornecedor", "fornecedores", "comprei", "compras de insumo") and "estoque" not in q:
+        out = purchases_answer(db, q, today)
+    elif has("categoria", "onde gastei", "maiores despesas", "despesas por", "quanto gastei"):
+        out = expenses_answer(db, q, today)
     elif guests and has(
         "custa", "custo", "estimat", "calcul", "valor", "quanto", "orcamento", "preco"
     ):
