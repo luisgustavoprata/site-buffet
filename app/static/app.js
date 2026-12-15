@@ -489,8 +489,9 @@ function footer() {
           h("a", { class: "brand brand--logo", href: "#/", "aria-label": `${s.business_name}, início` },
             h("img", { src: "/static/marca-escura.png", alt: s.business_name, width: 221, height: 75 })),
           h("p", { style: "max-width:42ch" }, s.tagline)),
-        (s.phone || s.email || s.instagram || s.city) && h("div", null, h("h4", null, "Contato"),
+        h("div", null, h("h4", null, "Contato"),
           h("ul", null,
+            !(s.phone || s.email || s.instagram || s.city) && h("li", null, h("a", { href: "#/orcamento" }, "Peça um orçamento e respondemos por aqui")),
             s.phone && h("li", null, wa ? h("a", { href: wa, target: "_blank", rel: "noopener" }, s.phone) : s.phone),
             s.email && h("li", null, h("a", { href: `mailto:${s.email}` }, s.email)),
             s.instagram && h("li", null, h("a", { href: `https://instagram.com/${encodeURIComponent(s.instagram)}`, target: "_blank", rel: "noopener" }, `@${s.instagram}`)),
@@ -1040,7 +1041,6 @@ async function renderHome(anchor) {
 
   animateOnScroll();
   const menuReady = renderMenu(menuSlot);
-  if (anchor && anchor !== "cardapio") requestAnimationFrame(() => document.getElementById(anchor)?.scrollIntoView());
   welcomeBar();
 
   let events = [];
@@ -1072,9 +1072,9 @@ async function renderHome(anchor) {
     : h("div", { class: "empty" }, "Os primeiros eventos aparecem aqui em breve."));
   animateOnScroll(occasions.parentElement);
   animateOnScroll(featured);
-  if (anchor === "cardapio") {
-    await menuReady; // o cardápio e as ocasiões já ocupam o lugar certo: agora dá para rolar até ele
-    requestAnimationFrame(() => menuSlot.scrollIntoView());
+  if (anchor) {
+    await menuReady; // cardápio e ocasiões já ocupam o lugar certo: só agora a página tem a altura final
+    requestAnimationFrame(() => (anchor === "cardapio" ? menuSlot : document.getElementById(anchor))?.scrollIntoView());
   }
 }
 
