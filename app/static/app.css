@@ -1363,3 +1363,5 @@ td, th, .num { font-variant-numeric: tabular-nums; }
   .section:not(.section--dark) > .wrap { position: relative; }
   .section:not(.section--dark)::before { background: url(/static/papel.svg) 0 0 / 300px 300px repeat fixed; opacity: .5; }
 }
+.dash-card h2 { flex-wrap: wrap; min-width: 0; }
+.dash-chart { max-width: 100%; overflow: hidden; }
