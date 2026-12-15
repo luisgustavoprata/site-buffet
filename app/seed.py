@@ -105,7 +105,7 @@ DEMO_TEXTS = {
         "Casamentos, aniversários e eventos de empresa com cardápio feito sob medida, "
         "do primeiro canapé ao último cafezinho."
     ),
-    "owner_name": "Grazi",
+    "owner_name": "Gracielle Cardoso",
     "owner_role": "Chef de cozinha",
     "bio": (
         "Natural de Rio Verde-GO, Grazi cresceu em meio à simplicidade e desafios, mas com "
@@ -114,7 +114,7 @@ DEMO_TEXTS = {
         "obstáculos, formou-se em Gastronomia e hoje compartilha sua paixão através de "
         "pratos que unem sabor, tradição e requinte."
     ),
-    "history_title": "Por que Brunoise",
+    "history_title": "Por que Brunoise?",
     "history": (
         "Brunoise é um dos cortes mais delicados da cozinha francesa: legumes em cubinhos de "
         "poucos milímetros, todos do mesmo tamanho. É um corte que não aceita pressa e pede "
