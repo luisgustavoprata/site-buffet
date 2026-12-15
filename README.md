@@ -163,6 +163,16 @@ exemplo num SQLite interno, que volta ao exemplo sempre que o servidor reinicia.
 | `CLIENT_IP_HEADERS` | De onde ler o IP real (padrão `cf-connecting-ip,true-client-ip`). Fora do Render, ajuste para o seu proxy |
 | `VAPID_PRIVATE_KEY` | Opcional: chave das notificações. Sem ela, o site gera uma e guarda no banco |
 
+| `RETENTION_DECLINED_MONTHS` | Meses até apagar pedidos que não fecharam (padrão 12; 0 desliga) |
+| `RETENTION_CLOSED_MONTHS` | Meses até apagar pedidos fechados (padrão 60; 0 desliga) |
+| `RETENTION_IDLE_ACCOUNT_MONTHS` | Meses até apagar contas que nunca pediram orçamento nem comentaram (padrão 24; 0 desliga) |
+
+**Privacidade (LGPD):** o cadastro exige o aceite dos Termos e da Política (data e versão ficam
+gravadas; mude `TERMS_VERSION` em `app/legal.py` quando os textos mudarem), as novidades por
+notificação são um consentimento à parte, e a conta tem "Baixar meus dados" e "Excluir minha conta".
+Se mudar os prazos acima, atualize também o texto da seção "Por quanto tempo guardamos" em
+`renderPrivacy` (`app/static/app.js`). Licenças de terceiros: `docs/LICENCAS.md`.
+
 **Notificações e o plano gratuito do Render:** o servidor gratuito "dorme" depois de 15 minutos
 sem visitas, e dormindo ele não envia nada (a notificação daquele horário é pulada, nunca
 enviada fora da janela). Para enviar todo dia, use um plano pago ou um monitor que visite

@@ -337,7 +337,13 @@ def run_due(
     ).rowcount
     if not claimed:
         return 0  # outro processo do servidor já pegou esta
-    devices = list(db.scalars(select(PushDevice).join(User).where(User.role == Role.CLIENT)))
+    devices = list(
+        db.scalars(
+            select(PushDevice)
+            .join(User)
+            .where(User.role == Role.CLIENT, User.marketing_consent.is_(True))
+        )
+    )
     message = BY_KEY.get(keep.message_key) or MESSAGES[0]
     sent = deliver(db, devices, message, get_vapid(db, settings), sender)
     db.execute(

@@ -98,12 +98,29 @@ class UserCreate(Input):
     phone: Annotated[str, AfterValidator(_phone), AfterValidator(_required)]
     city: str = Field(min_length=2, max_length=80)
     password: str = Field(min_length=8, max_length=128)
+    # Aceite obrigatório dos termos e da política; as novidades são um consentimento à parte.
+    accept_terms: bool
+    marketing_consent: bool = False
+
+    @field_validator("accept_terms")
+    @classmethod
+    def must_accept(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError(
+                "Para criar a conta, aceite os Termos de uso e a Política de privacidade."
+            )
+        return value
+
+
+class DeleteAccount(Input):
+    password: str = Field(max_length=128)
 
 
 class UserUpdate(Input):
     name: str | None = Field(default=None, min_length=3, max_length=120)
     phone: Phone = None
     city: str | None = Field(default=None, min_length=2, max_length=80)
+    marketing_consent: bool | None = None
 
 
 class PasswordChange(Input):
@@ -119,6 +136,7 @@ class UserOut(Output):
     city: str | None
     role: Role
     created_at: UtcDatetime
+    marketing_consent: bool = False
 
 
 class Token(BaseModel):
@@ -173,6 +191,9 @@ class SiteOut(Output):
     phone: str
     email: str
     instagram: str
+    legal_name: str
+    cnpj: str
+    address: str
     hero_image_id: int | None
     owner_image_id: int | None
     history_image_id: int | None
@@ -206,6 +227,9 @@ class SiteUpdate(Input):
     phone: str | None = Field(default=None, max_length=20)
     email: str | None = Field(default=None, max_length=255)
     instagram: str | None = Field(default=None, max_length=60)
+    legal_name: str | None = Field(default=None, max_length=160)
+    cnpj: str | None = Field(default=None, max_length=20)
+    address: str | None = Field(default=None, max_length=200)
     hero_image_id: int | None = None
     owner_image_id: int | None = None
     history_image_id: int | None = None

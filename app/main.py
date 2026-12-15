@@ -30,6 +30,7 @@ from app.config import Settings
 from app.database import Base, add_missing_columns, make_engine
 from app.deps import client_ip, get_today
 from app.ipguard import COOKIE, COUNTRY_URLS, VPN_URLS, IpGuard, env_sources, parse_ip
+from app.legal import purge_expired
 from app.models import Image, SiteContent, utcnow
 from app.notifications import run_due
 from app.ratelimit import LoginLimiter
@@ -55,13 +56,13 @@ ou como administração (`{owner}` / `{password}`).
 """
 
 # Só o próprio site carrega scripts (mais as bibliotecas da aba Resultados, conferidas por
-# hash); nenhum script escrito dentro da página roda. Fontes do Google, imagens do site.
+# hash); nenhum script escrito dentro da página roda. Fontes e imagens do próprio site.
 CONTENT_SECURITY_POLICY = "; ".join(
     [
         "default-src 'self'",
         "script-src 'self' https://cdn.sheetjs.com",
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-        "font-src 'self' https://fonts.gstatic.com",
+        "style-src 'self' 'unsafe-inline'",
+        "font-src 'self'",
         "img-src 'self' data:",
         "connect-src 'self'",
         "object-src 'none'",
@@ -138,7 +139,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             else:
                 remove_demo_accounts(db, settings)
             delete_orphan_images(db)  # o servidor reinicia com frequência no plano gratuito
-        tasks = []
+        tasks = [asyncio.create_task(retention_loop())] if not settings.seed_demo else []
         if settings.push_scheduler:
             tasks.append(asyncio.create_task(push_loop()))
         if settings.ipguard_enabled and settings.ipguard_refresh:
@@ -156,6 +157,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         vpn = env_sources(settings.ipguard_vpn_sources, VPN_URLS)
         while True:
             await asyncio.to_thread(app.state.ipguard.refresh, country, vpn)
+            await asyncio.sleep(24 * 3600)
+
+    def retention_tick() -> None:
+        with session_factory.begin() as db:
+            purge_expired(db, settings)
+
+    async def retention_loop() -> None:
+        """Aplica os prazos de retenção de dados uma vez por dia."""
+        while True:
+            try:
+                await asyncio.to_thread(retention_tick)
+            except Exception:
+                logging.getLogger(__name__).exception("Falha ao aplicar a retenção de dados")
             await asyncio.sleep(24 * 3600)
 
     def push_tick() -> None:

@@ -145,6 +145,7 @@ def test_random_times_never_leave_the_window(app, client, settings, seed):
 def test_scheduled_messages_go_only_to_clients_inside_the_window(
     app, client, settings, ana, owner, outbox
 ):
+    client.patch("/auth/me", json={"marketing_consent": True}, headers=ana)  # aceita novidades
     client.post("/push/devices", json=device(), headers=ana)
     client.post("/push/devices", json=device("https://fcm.googleapis.com/x/gone"), headers=ana)
     client.post("/push/devices", json=device("https://web.push.apple.com/owner"), headers=owner)

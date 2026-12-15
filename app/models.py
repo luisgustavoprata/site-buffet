@@ -60,6 +60,12 @@ class User(Base):
         Enum(Role, native_enum=False, length=10), default=Role.CLIENT
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Aceite dos termos e da política (prova do consentimento) e consentimento de novidades,
+    # que é separado e opcional.
+    terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    terms_version: Mapped[str | None] = mapped_column(String(20))
+    marketing_consent: Mapped[bool] = mapped_column(default=False, server_default="0")
+    marketing_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     @property
     def is_owner(self) -> bool:
@@ -101,6 +107,10 @@ class SiteContent(Base):
     phone: Mapped[str] = mapped_column(String(20), default="")
     email: Mapped[str] = mapped_column(String(255), default="")
     instagram: Mapped[str] = mapped_column(String(60), default="")
+    # Identificação da empresa (obrigatória em site que vende: Decreto 7.962/2013, art. 2º).
+    legal_name: Mapped[str] = mapped_column(String(160), default="")
+    cnpj: Mapped[str] = mapped_column(String(20), default="")
+    address: Mapped[str] = mapped_column(String(200), default="")
     hero_image_id: Mapped[int | None] = mapped_column(ForeignKey("images.id", ondelete="SET NULL"))
     owner_image_id: Mapped[int | None] = mapped_column(ForeignKey("images.id", ondelete="SET NULL"))
     history_image_id: Mapped[int | None] = mapped_column(

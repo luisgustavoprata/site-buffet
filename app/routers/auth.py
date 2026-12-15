@@ -1,15 +1,25 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from app import legal
 from app.config import Settings
 from app.deps import CurrentUser, SessionDep, SettingsDep, client_ip
 from app.ipguard import parse_ip, rate_key
-from app.models import Role, User
-from app.schemas import ErrorResponse, PasswordChange, Token, UserCreate, UserOut, UserUpdate
+from app.models import Role, User, utcnow
+from app.schemas import (
+    DeleteAccount,
+    ErrorResponse,
+    PasswordChange,
+    Token,
+    UserCreate,
+    UserOut,
+    UserUpdate,
+)
 from app.security import create_access_token, hash_password, password_stamp, verify_password
 
 router = APIRouter(prefix="/auth", tags=["Conta"])
@@ -52,6 +62,10 @@ def register(data: UserCreate, request: Request, db: SessionDep, settings: Setti
         phone=data.phone,
         city=data.city,
         role=Role.CLIENT,  # a conta da administração nunca nasce por aqui
+        terms_accepted_at=utcnow(),
+        terms_version=legal.TERMS_VERSION,
+        marketing_consent=data.marketing_consent,
+        marketing_consent_at=utcnow() if data.marketing_consent else None,
         password_hash=hash_password(data.password, settings.password_iterations),
     )
     db.add(user)
@@ -128,8 +142,34 @@ def update_me(data: UserUpdate, user: CurrentUser) -> User:
     for field, value in data.model_dump(exclude_unset=True).items():
         if value is None and field != "phone":
             continue
+        if field == "marketing_consent":
+            user.marketing_consent_at = utcnow()  # guarda quando a escolha foi feita
         setattr(user, field, value)
     return user
+
+
+@router.get("/me/export", summary="Baixa todos os dados que o site guarda sobre a conta")
+def export_me(user: CurrentUser, db: SessionDep) -> JSONResponse:
+    return JSONResponse(
+        legal.export_user(db, user),
+        headers={"Content-Disposition": 'attachment; filename="meus-dados.json"'},
+    )
+
+
+@router.post(
+    "/me/delete",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Exclui a conta e os dados ligados a ela",
+    responses={401: {"model": ErrorResponse}, 403: {"model": ErrorResponse}},
+)
+def delete_me(data: DeleteAccount, user: CurrentUser, db: SessionDep) -> None:
+    if user.role == Role.OWNER:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "A conta da administração não é excluída por aqui."
+        )
+    if not verify_password(data.password, user.password_hash):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Senha incorreta.")
+    legal.delete_user(db, user)
 
 
 @router.post(

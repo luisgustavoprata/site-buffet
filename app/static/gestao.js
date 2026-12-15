@@ -561,7 +561,7 @@ async function finResumo(content) {
 /* ---------- DRE ---------- */
 
 async function finDre(content) {
-  const table = h("div", { class: "table-wrap fin-dre" }, loading());
+  const table = h("div", { class: "table-wrap fin-dre", tabindex: "0", role: "region", "aria-label": "Tabela (role para ver mais colunas)" }, loading());
   const yearSel = yearSelect(() => load());
   fill(content,
     h("div", { class: "fin-bar" },
@@ -601,7 +601,7 @@ async function finEventos(content, reload) {
     h("div", { class: "fin-bar" },
       h("p", { class: "muted" }, "Mude a situação para “Realizado” para a receita entrar no DRE. O CMV vem das saídas de estoque ligadas ao evento."),
       h("div", { class: "fin-filters" }, statusSel, yearSel, h("button", { class: "btn btn--primary btn--small", type: "button", onclick: () => eventForm(null, reload) }, "Novo evento"))),
-    h("div", { class: "table-wrap" }, h("table", { class: "fin-table" },
+    h("div", { class: "table-wrap", tabindex: "0", role: "region", "aria-label": "Tabela (role para ver mais colunas)" }, h("table", { class: "fin-table" },
       h("thead", null, h("tr", null, ["Código", "Data", "Cliente", "Conv.", "Valor/pessoa", "Receita líquida", "Insumos (CMV)", "Custos diretos", "Margem s/ insumos", "Situação", ""].map((t) => h("th", null, t)))),
       tbody)));
   function paint() {
@@ -640,7 +640,7 @@ async function finEstoque(content, reload) {
         h("label", { class: "fin-check" }, h("input", { type: "checkbox", onchange: (e) => { filter.only = e.target.checked; paint(); } }), " Só para repor"),
         h("label", { class: "fin-check" }, h("input", { type: "checkbox", onchange: (e) => { filter.inactive = e.target.checked; paint(); } }), " Mostrar fora de uso"),
         h("button", { class: "btn btn--primary btn--small", type: "button", onclick: () => itemForm(null, reload) }, "Novo insumo"))),
-    h("div", { class: "table-wrap" }, h("table", { class: "fin-table" },
+    h("div", { class: "table-wrap", tabindex: "0", role: "region", "aria-label": "Tabela (role para ver mais colunas)" }, h("table", { class: "fin-table" },
       h("thead", null, h("tr", null, ["Código", "Insumo", "Unid.", "Mínimo", "Saldo", "Custo médio", "Valor", "Situação", "Comprar", ""].map((t) => h("th", null, t)))),
       tbody)));
   total.textContent = BRL.format(gdata.items.reduce((s, i) => s + i.value, 0));
@@ -683,7 +683,7 @@ function ledger(content, { intro, columns, path, row, empty, addLabel, onAdd, ex
       h("p", { class: "muted" }, intro, " Total no período: ", total, "."),
       h("div", { class: "fin-filters" }, extraFilter?.(() => load()), monthSelect(null, (m) => { state.month = m; load(); }), yearSel,
         h("button", { class: "btn btn--primary btn--small", type: "button", onclick: onAdd }, addLabel))),
-    h("div", { class: "table-wrap" }, h("table", { class: "fin-table" },
+    h("div", { class: "table-wrap", tabindex: "0", role: "region", "aria-label": "Tabela (role para ver mais colunas)" }, h("table", { class: "fin-table" },
       h("thead", null, h("tr", null, columns.map((t) => h("th", null, t)))), tbody)));
   async function load() {
     fill(tbody, h("tr", null, h("td", { colspan: columns.length }, loading())));
@@ -829,7 +829,7 @@ async function finPrecificacao(content) {
           input("Valor cobrado por pessoa (opcional)", numText(sim.charged_per_guest, 2), (v) => { const n = parseNum(v); sim.charged_per_guest = n === null || Number.isNaN(n) ? null : n; }, { inputmode: "decimal", placeholder: "arredonda o sugerido" })),
         err,
         h("h3", { class: "fin-h3" }, "Cardápio: consumo por convidado"),
-        h("div", { class: "table-wrap" }, h("table", { class: "fin-table fin-table--edit" },
+        h("div", { class: "table-wrap", tabindex: "0", role: "region", "aria-label": "Tabela (role para ver mais colunas)" }, h("table", { class: "fin-table fin-table--edit" },
           h("thead", null, h("tr", null, ["Tipo", "Insumo", "Por convidado", "Quantidade total", "Custo", "Falta comprar", ""].map((t) => h("th", null, t)))), itemsBody)),
         h("div", { class: "form__actions fin-actions-row" },
           h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => { sim.items.push({ item_id: null, kind: "Comida", per_guest: 0 }); paintItems(); } }, "+ Item do cardápio"),
@@ -868,7 +868,7 @@ async function finPrecificacao(content) {
           h("div", null, h("span", null, "Preço sugerido por pessoa"), h("strong", null, BRL.format(r.suggested_per_guest)), h("small", null, `${BRL.format(r.suggested_price)} no total`)),
           h("div", null, h("span", null, "Custo por pessoa"), h("strong", null, BRL.format(r.cost_per_guest)), h("small", null, `${BRL.format(r.cost_total)} no total`)),
           h("div", null, h("span", null, "Falta comprar"), h("strong", null, BRL.format(r.to_buy)), h("small", null, "pelo estoque atual"))),
-        h("div", { class: "table-wrap" }, h("table", { class: "fin-table" },
+        h("div", { class: "table-wrap", tabindex: "0", role: "region", "aria-label": "Tabela (role para ver mais colunas)" }, h("table", { class: "fin-table" },
           h("thead", null, h("tr", null, ["Custos e preço", "Total", "Por convidado", "% do preço"].map((t) => h("th", null, t)))),
           h("tbody", null,
             r.breakdown.map((b) => row(b.label, b.total, b.per_guest, b.share)),
@@ -876,7 +876,7 @@ async function finPrecificacao(content) {
             row(`Impostos (${pct(r.tax_rate)})`, r.taxes, r.taxes / sim.guests, r.suggested_price ? r.taxes / r.suggested_price : 0),
             row("Lucro estimado", r.profit, r.profit / sim.guests, sim.profit_margin),
             row("Preço sugerido", r.suggested_price, r.suggested_per_guest, 1, true)))),
-        h("div", { class: "table-wrap" }, h("table", { class: "fin-table" },
+        h("div", { class: "table-wrap", tabindex: "0", role: "region", "aria-label": "Tabela (role para ver mais colunas)" }, h("table", { class: "fin-table" },
           h("thead", null, h("tr", null, h("th", { colspan: 2 }, `Simulação com ${BRL.format(c.per_guest)} por pessoa`))),
           h("tbody", null,
             h("tr", null, h("th", { scope: "row" }, "Receita prevista"), h("td", { class: "num" }, BRL.format(c.revenue))),
@@ -1184,7 +1184,7 @@ async function finConfig(content, reload) {
     h("div", { class: "box" },
       h("div", { class: "box__head" }, h("h2", null, "Categorias de despesa")),
       h("p", { class: "muted" }, "O grupo define em que linha do DRE a despesa cai. As alterações são salvas na hora."),
-      h("div", { class: "table-wrap" }, h("table", { class: "fin-table fin-table--edit" },
+      h("div", { class: "table-wrap", tabindex: "0", role: "region", "aria-label": "Tabela (role para ver mais colunas)" }, h("table", { class: "fin-table fin-table--edit" },
         h("thead", null, h("tr", null, h("th", null, "Categoria"), h("th", null, "Grupo no DRE"), h("th", null, ""))),
         catBody,
         h("tfoot", null, h("tr", null, h("td", null, newName), h("td", null, newGroup),

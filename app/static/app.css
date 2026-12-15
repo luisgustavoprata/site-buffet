@@ -176,7 +176,7 @@ select.input { appearance: none; padding-right: 40px; background-image: url("dat
 
 .footer { padding: 56px 0 40px; border-top: 1px solid var(--line); color: var(--ink-soft); }
 .footer__grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 32px; }
-.footer h4 { font-family: var(--text); font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; font-weight: 600; }
+.footer h3 { font-family: var(--text); font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; font-weight: 600; }
 .footer ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .footer a { color: inherit; display: inline-block; padding: 6px 0; }
 .footer__bottom { margin-top: 40px; font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
@@ -652,7 +652,7 @@ h1 em, h2 em, .hero__title em { font-family: var(--display); font-weight: 400; c
 /* Folhas da identidade do cardápio, em tom sobre tom. */
 .footer::before { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: min(460px, 46%); z-index: -1; opacity: .24; pointer-events: none; background: url(/static/folhas.webp) center / cover no-repeat; -webkit-mask-image: linear-gradient(to left, #000 30%, transparent); mask-image: linear-gradient(to left, #000 30%, transparent); }
 .footer .brand, .footer .brand:visited { color: #fff !important; }
-.footer h4 { color: #a88f86; }
+.footer h3 { color: #a88f86; }
 .footer a { color: #f3e6df; }
 .footer__bottom { border-top: 1px solid rgba(255,255,255,.1); padding-top: 22px; color: #a88f86; }
 
@@ -1002,9 +1002,9 @@ dialog.modal--sheet .tiles { grid-template-columns: repeat(auto-fill, minmax(120
 .faq__item .prose { padding: 0 22px 20px; color: var(--ink-soft); }
 
 /* Botão do WhatsApp */
-.wa-float { position: fixed; right: 18px; bottom: max(18px, env(safe-area-inset-bottom)); z-index: 60; display: inline-flex; align-items: center; gap: 8px; padding: 12px 18px 12px 14px; border-radius: 999px; background: #1f8f4e; color: #fff; font-weight: 600; text-decoration: none; box-shadow: 0 10px 28px -8px rgba(15, 70, 38, 0.6); font-size: 15px; }
+.wa-float { position: fixed; right: 18px; bottom: max(18px, env(safe-area-inset-bottom)); z-index: 60; display: inline-flex; align-items: center; gap: 8px; padding: 12px 18px 12px 14px; border-radius: 999px; background: #17753f; color: #fff; font-weight: 600; text-decoration: none; box-shadow: 0 10px 28px -8px rgba(15, 70, 38, 0.6); font-size: 15px; }
 .wa-float svg { width: 24px; height: 24px; }
-@media (hover: hover) { .wa-float:hover { background: #187a42; } }
+@media (hover: hover) { .wa-float:hover { background: #125f33; } }
 .wa-float:focus-visible { outline: 3px solid var(--copper-light); outline-offset: 2px; }
 body:has(.push-invite) .wa-float, body:has(dialog[open]) .wa-float { display: none; }
 @media (max-width: 600px) { .wa-float { padding: 14px; right: 14px; bottom: 14px; } .wa-float span { display: none; } }
@@ -1393,3 +1393,19 @@ body:has(.split)::before, body:has(.split)::after { display: none; }
 @media (min-width: 700px) {
   body:has(.admin)::before, body:has(.admin)::after { background: linear-gradient(rgba(251, 246, 241, .62), rgba(251, 246, 241, .62)), url(/static/laterais.webp) left center / cover no-repeat, var(--side-color, #efe4d9); }
 }
+
+/* Aviso de privacidade, aceite no cadastro e cartão "Privacidade e meus dados" */
+.consent { position: fixed; left: 16px; bottom: 16px; z-index: 60; max-width: 520px; display: flex; align-items: center; gap: 14px; padding: 14px 16px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(60, 30, 20, .16); font-size: 14.5px; }
+.consent p { margin: 0; }
+.consent .btn { flex: none; }
+body:has(.consent) .wa-float { bottom: 104px; }
+@media (max-width: 600px) { .consent { left: 10px; right: 10px; bottom: 10px; flex-direction: column; align-items: stretch; } body:has(.consent) .wa-float { bottom: 150px; } }
+.consent-boxes { display: grid; gap: 10px; }
+.consent-boxes .field__error { margin: -6px 0 0; }
+.check { display: flex; align-items: flex-start; gap: 10px; font-size: 15px; line-height: 1.45; cursor: pointer; }
+.check input { width: 20px; height: 20px; margin-top: 1px; flex: none; accent-color: var(--accent); }
+.privacy-card { display: grid; gap: 14px; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); }
+.privacy-card__actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.footer__legal { display: inline-flex; gap: 6px 18px; flex-wrap: wrap; }
+.legal ul { padding-left: 1.2em; display: grid; gap: 8px; }
+.wa-wrap { display: contents; }

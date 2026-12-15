@@ -452,10 +452,10 @@ function header({ over = false, minimal = false } = {}) {
   if (state.user) {
     const badge = h("span", { class: "badge", "data-unread": true });
     paintBadge(badge);
-    account = h("a", { class: "account-link", href: isOwner() ? "#/painel" : "#/conta", "aria-label": isOwner() ? "Painel" : "Minha conta" },
+    account = h("a", { class: "account-link", href: isOwner() ? "#/painel" : "#/conta" },
       icon("user"), h("span", null, isOwner() ? "Painel" : "Minha conta"), badge);
   } else {
-    account = h("a", { class: "account-link", href: "#/entrar", "aria-label": "Entrar" }, icon("user"), h("span", null, "Entrar"));
+    account = h("a", { class: "account-link", href: "#/entrar" }, icon("user"), h("span", null, "Entrar"));
   }
 
   fill(bar, h("div", { class: "wrap topbar__inner" },
@@ -490,20 +490,22 @@ function footer() {
           h("a", { class: "brand brand--logo", href: "#/", "aria-label": `${s.business_name}, início` },
             h("img", { src: "/static/marca-escura.png", alt: s.business_name, width: 221, height: 75 })),
           h("p", { style: "max-width:42ch" }, s.tagline)),
-        h("div", null, h("h4", null, "Contato"),
+        h("div", null, h("h3", null, "Contato"),
           h("ul", null,
             !(s.phone || s.email || s.instagram || s.city) && h("li", null, h("a", { href: "#/orcamento" }, "Peça um orçamento e respondemos por aqui")),
             s.phone && h("li", null, wa ? h("a", { href: wa, target: "_blank", rel: "noopener" }, s.phone) : s.phone),
             s.email && h("li", null, h("a", { href: `mailto:${s.email}` }, s.email)),
             s.instagram && h("li", null, h("a", { href: `https://instagram.com/${encodeURIComponent(s.instagram)}`, target: "_blank", rel: "noopener" }, `@${s.instagram}`)),
             s.city && h("li", null, s.city))),
-        h("div", null, h("h4", null, "Navegue"),
+        h("div", null, h("h3", null, "Navegue"),
           h("ul", null,
             h("li", null, h("a", { href: "#/portfolio" }, "Portfólio")),
             h("li", null, h("a", { href: "#/orcamento" }, "Pedir orçamento")),
             h("li", null, h("a", { href: state.user ? (isOwner() ? "#/painel" : "#/conta") : "#/entrar" }, state.user ? "Minha área" : "Entrar"))))),
       h("div", { class: "footer__bottom" },
-        h("span", null, `© ${new Date().getFullYear()} ${s.business_name} · `, h("a", { href: "#/privacidade" }, "Política de privacidade")),
+        h("span", null, `© ${new Date().getFullYear()} ${s.legal_name || s.business_name}${s.cnpj ? ` · CNPJ ${s.cnpj}` : ""}${s.address ? ` · ${s.address}` : ""}`),
+        h("span", { class: "footer__legal" },
+          h("a", { href: "#/privacidade" }, "Política de privacidade"), h("a", { href: "#/termos" }, "Termos de uso"), h("a", { href: "#/cancelamento" }, "Cancelamento e reembolso")),
         state.demo && h("a", { href: "/docs" }, "API do site"))));
 }
 
@@ -512,14 +514,36 @@ function whatsappFloat() {
   const wa = whatsappLink(state.site.phone);
   if (!wa || isOwner()) return null;
   const text = encodeURIComponent(`Olá! Vim pelo site da ${state.site.business_name} e queria saber sobre um evento.`);
-  return h("a", { class: "wa-float", href: `${wa}?text=${text}`, target: "_blank", rel: "noopener", "aria-label": "Conversar pelo WhatsApp" },
-    icon("whatsapp"), h("span", null, "WhatsApp"));
+  return h("aside", { class: "wa-wrap", "aria-label": "Atalho para o WhatsApp" },
+    h("a", { class: "wa-float", href: `${wa}?text=${text}`, target: "_blank", rel: "noopener", "aria-label": "Conversar pelo WhatsApp" },
+      icon("whatsapp"), h("span", null, "WhatsApp")));
+}
+
+/** Aviso curto: o site só usa armazenamento essencial e nenhum rastreador. Lembra a escolha. */
+function consentNotice() {
+  try {
+    if (localStorage.getItem("buffet.aviso")) return null;
+  } catch {
+    /* sem armazenamento: mostra sempre */
+  }
+  const box = h("div", { class: "consent", role: "region", "aria-label": "Aviso de privacidade" },
+    h("p", null, "Este site não usa cookies de publicidade nem rastreadores. Guardamos no seu aparelho só o que mantém a sua conta aberta. ",
+      h("a", { href: "#/privacidade" }, "Saiba mais")),
+    h("button", { class: "btn btn--primary btn--small", type: "button", onclick: () => {
+      try {
+        localStorage.setItem("buffet.aviso", "1");
+      } catch {
+        /* ignora */
+      }
+      box.remove();
+    } }, "Entendi"));
+  return box;
 }
 
 function publicPage(content, opts = {}) {
   fill(root(),
     h("a", { class: "skip", href: "#conteudo", onclick: (e) => { e.preventDefault(); document.getElementById("conteudo")?.focus(); } }, "Pular para o conteúdo"),
-    header(opts), h("main", { id: "conteudo", tabindex: "-1" }, content), footer(), whatsappFloat());
+    header(opts), h("main", { id: "conteudo", tabindex: "-1" }, content), footer(), whatsappFloat(), consentNotice());
   pushInvite();
 }
 
@@ -623,13 +647,13 @@ async function pushInvite() {
     setTimeout(() => card.remove(), 250);
   };
   const yes = h("button", { class: "btn btn--primary btn--small", type: "button" }, "Ativar");
-  const card = h("aside", { class: "push-invite", role: "dialog", "aria-label": "Ativar notificações" },
+  const card = h("div", { class: "push-invite", role: "dialog", "aria-label": "Ativar notificações" },
     h("span", { class: "push-invite__icon" }, icon("bell")),
     h("div", null,
       h("strong", null, isOwner() ? "Saber na hora dos pedidos?" : "Quer ser avisado(a) da resposta?"),
       h("p", null, isOwner()
         ? "Receba um aviso neste aparelho quando chegar um pedido de orçamento ou uma mensagem de cliente."
-        : "Avisamos no seu celular ou computador quando a resposta do orçamento chegar. E, só durante o dia, ideias de festa e fotos novas.")),
+        : "Avisamos no seu celular ou computador quando a resposta do orçamento chegar.")),
     h("div", { class: "push-invite__actions" },
       h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: later }, "Agora não"), yes));
   yes.addEventListener("click", async () => {
@@ -677,7 +701,7 @@ function pushCard({ owner = false } = {}) {
     const texts = {
       off: owner
         ? "Ative neste aparelho para saber na hora quando chegar um pedido de orçamento ou uma mensagem de cliente."
-        : `Receba um aviso quando a resposta do seu orçamento chegar. E também ideias de festa e fotos novas, só ${window_}, sem exagero.`,
+        : "Receba um aviso neste aparelho quando a resposta do seu orçamento chegar.",
       on: "Ativadas neste aparelho. ✅",
       denied: "As notificações estão bloqueadas neste navegador. Para liberar, toque no cadeado ao lado do endereço do site e permita as notificações.",
       "ios-install": "No iPhone, as notificações funcionam com o site na Tela de Início: toque em Compartilhar e depois em \"Adicionar à Tela de Início\". Abra pelo novo ícone e ative aqui.",
@@ -711,6 +735,8 @@ const ROUTES = [
   [/^\/(sobre|historia|cardapio|contato)$/, (m) => renderHome(m[1])],
   [/^\/portfolio$/, (m, q) => renderPortfolio(q)],
   [/^\/privacidade$/, () => renderPrivacy()],
+  [/^\/termos$/, () => renderTerms()],
+  [/^\/cancelamento$/, () => renderRefund()],
   [/^\/portfolio\/(\d+)$/, (m) => renderEvent(Number(m[1]))],
   [/^\/entrar$/, (m, q) => renderAuth("login", q)],
   [/^\/cadastro$/, (m, q) => renderAuth("register", q)],
@@ -851,28 +877,120 @@ function renderNotFound() {
         h("a", { class: "btn btn--ghost", href: "#/portfolio" }, "Ver portfólio")))));
 }
 
-function renderPrivacy() {
+const LEGAL_UPDATED = "15 de dezembro de 2026"; // mude junto com TERMS_VERSION (app/legal.py)
+
+/** Identificação da empresa: só mostra o que a administração preencheu (nada inventado). */
+function companyLines() {
   const s = state.site;
-  document.title = `Política de privacidade | ${s.business_name}`;
-  const contact = [s.phone && `WhatsApp ${s.phone}`, s.email].filter(Boolean).join(" ou ") || "o contato do rodapé";
-  const block = (title, ...text) => [h("h2", null, title), ...text.map((t) => h("p", null, t))];
+  const contact = [s.phone && `WhatsApp ${s.phone}`, s.email].filter(Boolean).join(" ou ");
+  return {
+    identity: [s.legal_name || s.business_name, s.cnpj && `CNPJ ${s.cnpj}`, s.address || s.city].filter(Boolean).join(" · "),
+    contact: contact || "o chat do seu pedido de orçamento ou o contato do rodapé",
+  };
+}
+
+/** Página de texto legal: título, data e seções (texto = parágrafo, lista = marcadores). */
+function legalPage(title, intro, sections) {
+  const s = state.site;
+  document.title = `${title} | ${s.business_name}`;
   publicPage(h("section", { class: "section" },
     h("div", { class: "wrap legal prose" },
-      h("h1", null, "Política de privacidade"),
-      h("p", null, `Esta página explica, em linguagem simples, quais dados a ${s.business_name} guarda neste site, para quê e como você pode pedir para ver, corrigir ou apagar os seus dados.`),
-      block("Quais dados guardamos",
-        "Ao criar sua conta: nome, e-mail, telefone/WhatsApp, cidade e a senha (guardada de forma embaralhada, que nem nós conseguimos ler).",
-        "Ao pedir um orçamento: tipo de festa, data, número de convidados, local, faixa de investimento, os detalhes que você escrever e as mensagens e fotos da conversa.",
-        "Comentários e corações que você deixar nos eventos do portfólio aparecem com o seu primeiro nome e a inicial do sobrenome."),
-      block("Para que usamos",
-        "Só para preparar o seu orçamento, conversar com você sobre o evento e, se você ativar, mandar notificações no celular ou no computador. Não vendemos nem compartilhamos seus dados com outras empresas para propaganda."),
-      block("Segurança",
-        "O site usa conexão segura (HTTPS), limita tentativas de senha e cada cliente só enxerga os próprios pedidos. As fotos enviadas têm a localização (GPS) removida."),
-      block("Notificações e dados no aparelho",
-        "As notificações só são enviadas se você ativar, e podem ser desligadas a qualquer momento em Minha conta ou nas configurações do navegador. O site guarda no seu navegador apenas o acesso à sua conta."),
-      block("Seus direitos",
-        `Você pode pedir para ver, corrigir ou apagar os seus dados a qualquer momento pelo ${contact}. Respondemos o quanto antes.`),
-      h("p", { class: "muted" }, `${s.business_name}${s.city ? ` · ${s.city}` : ""}`))));
+      h("h1", null, title),
+      h("p", { class: "muted" }, `Atualizada em ${LEGAL_UPDATED}.`),
+      h("p", null, intro),
+      sections.flatMap(([heading, ...parts]) => [
+        h("h2", null, heading),
+        ...parts.map((part) => (Array.isArray(part) ? h("ul", null, part.map((li) => h("li", null, li))) : h("p", null, part))),
+      ]),
+      h("p", { class: "muted" }, companyLines().identity),
+      h("p", { class: "legal__actions" },
+        h("a", { href: "#/privacidade" }, "Privacidade"), " · ", h("a", { href: "#/termos" }, "Termos de uso"), " · ",
+        h("a", { href: "#/cancelamento" }, "Cancelamento e reembolso")))));
+}
+
+function renderPrivacy() {
+  const s = state.site;
+  const { identity, contact } = companyLines();
+  legalPage("Política de privacidade",
+    `Esta página explica, em linguagem simples e conforme a Lei Geral de Proteção de Dados (LGPD, Lei 13.709/2018), quais dados a ${s.business_name} guarda neste site, para que, por quanto tempo e como você pode controlá-los.`, [
+      ["Quem é responsável pelos seus dados",
+        `${identity}.`,
+        `Dúvidas, pedidos sobre os seus dados e reclamações de privacidade: ${contact}. Quem atende é a própria administração do buffet (encarregada pelo tratamento de dados).`],
+      ["Quais dados guardamos e por quê",
+        ["Cadastro (nome, e-mail, telefone/WhatsApp, cidade e senha): para criar a sua conta e falar com você. A senha é guardada de forma embaralhada, que nem nós conseguimos ler. Base legal: procedimentos preliminares a um contrato, a seu pedido.",
+          "Pedido de orçamento (tipo de festa, data, convidados, local, faixa de investimento, detalhes, mensagens e fotos da conversa): para preparar e acompanhar a proposta. Mesma base legal.",
+          "Comentários e corações no portfólio: aparecem com o seu primeiro nome e a inicial do sobrenome. Base legal: o seu consentimento ao publicar.",
+          "Notificações no aparelho (endereço técnico do navegador): só se você ativar. Base legal: consentimento, que você retira quando quiser.",
+          "Novidades e ideias de festa por notificação: só se você marcar a caixa específica, que nunca vem marcada. Base legal: consentimento.",
+          "Endereço IP: usado na hora para limitar tentativas de senha e barrar acessos suspeitos, e pode constar nos registros de acesso da hospedagem. Base legal: legítimo interesse em manter o site seguro."],
+        "Não coletamos CPF, dados de cartão, localização nem dados sensíveis. Pedimos só o necessário para o orçamento.",
+        "Quando um evento é fechado, o buffet registra o nome do cliente e os valores na sua contabilidade. Esses registros financeiros são mantidos pelo prazo da lei (5 anos) mesmo que você exclua a conta."],
+      ["Com quem os dados são compartilhados",
+        "Não vendemos seus dados e não os usamos para propaganda de terceiros. Eles ficam com empresas que prestam o serviço técnico em nosso nome (operadores):",
+        ["Render Services, Inc.: hospedagem do site e do banco de dados (servidores fora do Brasil, o que caracteriza transferência internacional de dados, feita para a prestação deste serviço).",
+          "Serviços de notificação do navegador (Google, Mozilla, Apple ou Microsoft, conforme o seu aparelho): recebem apenas o endereço técnico e o conteúdo da notificação, e só se você ativar."],
+        "Os links para WhatsApp e Instagram abrem os serviços deles; ao clicar, valem as regras de privacidade de cada um. Este site não usa Google Analytics, Meta Pixel, anúncios nem outros rastreadores."],
+      ["Cookies e armazenamento no aparelho",
+        "O site não usa cookies. Guarda no seu navegador apenas: o acesso à sua conta (para você continuar logado), o lembrete de que você já viu o aviso de privacidade ou o convite de notificações, e o rascunho do cadastro enquanto a aba está aberta. São itens essenciais ao funcionamento e não rastreiam você. As fontes de letra são servidas pelo próprio site."],
+      ["Por quanto tempo guardamos",
+        ["Pedidos que não fecharam: 12 meses depois da última mensagem, e depois são apagados.",
+          "Pedidos fechados: 5 anos depois da última mensagem (prazo fiscal e de defesa do consumidor).",
+          "Contas que nunca pediram orçamento nem comentaram: 24 meses, e depois são apagadas.",
+          "Conta excluída por você: apagamos a conta, os pedidos, as conversas, as fotos enviadas, os comentários e as notificações, exceto os registros financeiros acima."]],
+      ["Seus direitos (LGPD, art. 18)",
+        "Você pode, a qualquer momento e sem custo:",
+        ["confirmar que tratamos seus dados e acessá-los: em Minha conta, botão Baixar meus dados (arquivo que serve também para portabilidade);",
+          "corrigir dados incompletos ou errados: em Minha conta, Meus dados;",
+          "apagar a conta e os dados: em Minha conta, Excluir minha conta;",
+          "retirar o consentimento de notificações e novidades: em Minha conta;",
+          "saber com quem compartilhamos os dados (a lista está acima) e pedir revisão de qualquer decisão: pelo contato acima."],
+        `Se preferir, peça por ${contact}. Respondemos em até 15 dias. Você também pode reclamar à Autoridade Nacional de Proteção de Dados (ANPD), em gov.br/anpd.`],
+      ["Segurança",
+        "O site usa conexão segura (HTTPS), limita tentativas de senha, guarda as senhas embaralhadas e cada cliente só enxerga os próprios pedidos. As fotos enviadas têm a localização (GPS) removida. Nenhum sistema é 100% imune a falhas: se houver um incidente que afete seus dados, avisaremos você e a ANPD, como a lei exige."],
+      ["Crianças e adolescentes", "O site é para maiores de 18 anos, que contratam eventos. Se um menor criar conta por engano, pedimos que um responsável nos avise para apagarmos."],
+      ["Mudanças nesta política", "Se algo mudar de forma relevante, atualizamos a data no topo desta página e, quando necessário, pedimos um novo aceite."],
+    ]);
+}
+
+function renderTerms() {
+  const s = state.site;
+  const { contact } = companyLines();
+  legalPage("Termos de uso",
+    `Estas são as regras para usar o site da ${s.business_name}. Ao criar uma conta você declara que leu e concorda com elas e com a Política de privacidade.`, [
+      ["O que o site oferece",
+        "Apresentação do buffet, portfólio de eventos, pedido de orçamento sem custo e conversa com a administração. O site não vende nem cobra nada: não há pagamento, assinatura ou renovação automática por aqui."],
+      ["Orçamento não é contrato",
+        "O pedido de orçamento e a conversa não obrigam nenhum dos lados. O evento só é contratado quando você aceita a proposta enviada pelo buffet, que traz o valor total, o que está incluído, as formas de pagamento e as condições de cancelamento. O valor não muda depois do seu aceite, e o site nunca cobra nada além do que consta na proposta."],
+      ["Sua conta",
+        ["Informe dados verdadeiros e mantenha a senha em segredo; você responde pelo que for feito com a sua conta.",
+          "Você pode excluir a conta quando quiser, em Minha conta.",
+          "Podemos suspender contas usadas para spam, ofensas ou fraude."]],
+      ["O que você publica",
+        "Comentários e fotos que você enviar devem ser seus (ou autorizados) e respeitar as pessoas. Ao comentar no portfólio, você autoriza a exibição do texto com o seu primeiro nome e a inicial do sobrenome. Podemos remover conteúdo ofensivo, ilegal ou que viole direitos de terceiros. Não envie fotos de terceiros sem permissão."],
+      ["Fotos, textos e marca do site",
+        `As fotos, os textos e a marca são da ${s.business_name} ou usados com autorização, e não podem ser copiados ou usados por terceiros sem permissão por escrito.`],
+      ["Disponibilidade",
+        "Fazemos o possível para manter o site no ar, mas não prometemos funcionamento ininterrupto: pode haver paradas para manutenção ou por falhas de terceiros. Para datas próximas ou assuntos urgentes, fale também pelo WhatsApp ou pelo telefone."],
+      ["Responsabilidade",
+        "As informações do site são de apresentação. Valores, cardápio e disponibilidade de datas valem apenas quando confirmados na proposta. Nada aqui limita direitos que o Código de Defesa do Consumidor garante a você."],
+      ["Lei aplicável e foro", "Valem as leis do Brasil. Em caso de conflito, você pode escolher o foro do seu domicílio (Código de Defesa do Consumidor, art. 101, I)."],
+      ["Fale com a gente", `Dúvidas sobre estes termos: ${contact}.`],
+    ]);
+}
+
+function renderRefund() {
+  const s = state.site;
+  const { contact } = companyLines();
+  legalPage("Cancelamento e reembolso",
+    "Como funciona desistir do pedido de orçamento ou de um evento já contratado com a " + s.business_name + ".", [
+      ["Pedido de orçamento", "É gratuito e não obriga. Você pode parar a conversa ou excluir a sua conta a qualquer momento, sem nenhum custo."],
+      ["Evento contratado",
+        "As regras do seu evento (sinal, prazos de cancelamento, remarcação e eventual multa) ficam escritas na proposta que você aceitou, antes de qualquer pagamento. Elas valem para aquele evento."],
+      ["Direito de arrependimento",
+        "Quando a contratação é feita a distância (pelo site, chat ou telefone), você pode desistir em até 7 dias a contar do aceite da proposta ou do primeiro pagamento, com devolução integral dos valores já pagos, como prevê o art. 49 do Código de Defesa do Consumidor."],
+      ["Sem assinatura e sem renovação automática", "Não existem planos, mensalidades ou renovações automáticas. Cada evento é contratado uma única vez."],
+      ["Como pedir", `Fale por ${contact} ou pelo chat do seu pedido, informando o evento. A resposta e o reembolso seguem o prazo combinado na proposta e a lei.`],
+    ]);
 }
 
 /** Quem entrou é recebido pelo nome, com o que há de novo nos pedidos. */
@@ -943,7 +1061,7 @@ async function renderHome(anchor) {
         h("div", { class: "hero__actions" },
           h("a", { class: "btn btn--primary btn--lg", href: "#/orcamento" }, "Agendar evento"),
           h("a", { class: "btn btn--outline-light btn--lg", href: "#/portfolio" }, "Ver portfólio"))),
-      h("a", { class: "hero__scroll", href: "#/sobre", "aria-label": "Conhecer mais" }, h("span", null, "Conheça"), icon("down"))),
+      h("a", { class: "hero__scroll", href: "#/sobre" }, h("span", null, "Conheça"), icon("down"))),
 
     stats.length > 0 && h("section", { class: "stats", "aria-label": "Em números" },
       h("div", { class: "wrap stats__grid" },
@@ -1505,6 +1623,7 @@ function renderAuth(mode, query) {
       field({ label: "Telefone / WhatsApp", name: "phone", type: "tel", inputmode: "tel", autocomplete: "tel", placeholder: "(00) 00000-0000", required: true }),
       field({ label: "Cidade", name: "city", autocomplete: "address-level2", required: true })),
     passwordField({ label: "Senha", name: "password", autocomplete: isLogin ? "current-password" : "new-password", required: true, hint: isLogin ? null : "Pelo menos 8 caracteres." }),
+    !isLogin && consentBoxes(),
     isLogin && forgotLink(),
     h("button", { class: "btn btn--primary btn--block", type: "submit" }, isLogin ? "Entrar" : "Criar minha conta"));
 
@@ -1530,7 +1649,13 @@ function renderAuth(mode, query) {
     event.preventDefault();
     const v = formValues(form);
     submitting(form, async () => {
-      if (!isLogin) await api.post("/auth/register", { name: v.name, email: v.email, phone: v.phone, city: v.city, password: v.password });
+      if (!isLogin) {
+        if (!form.elements.accept_terms.checked) {
+          showErrors(form, { errors: [{ field: "accept_terms", message: "Para criar a conta, aceite os Termos de uso e a Política de privacidade." }] });
+          return;
+        }
+        await api.post("/auth/register", { name: v.name, email: v.email, phone: v.phone, city: v.city, password: v.password, accept_terms: true, marketing_consent: form.elements.marketing_consent.checked });
+      }
       let user;
       try {
         user = await session.login(v.email, v.password);
@@ -1589,6 +1714,18 @@ function renderAuth(mode, query) {
 }
 
 /** Senha esquecida: o site não manda e-mail, então o pedido vai pelo WhatsApp do buffet. */
+/** Aceite obrigatório e consentimento de novidades, separados e nunca pré-marcados. */
+function consentBoxes() {
+  const box = (name, ...label) => h("label", { class: "check" },
+    h("input", { type: "checkbox", name }), h("span", null, ...label));
+  return h("div", { class: "consent-boxes" },
+    box("accept_terms", "Li e concordo com os ",
+      h("a", { href: "#/termos", target: "_blank", rel: "noopener" }, "Termos de uso"), " e a ",
+      h("a", { href: "#/privacidade", target: "_blank", rel: "noopener" }, "Política de privacidade"), "."),
+    h("p", { class: "field__error", "data-error-for": "accept_terms", "aria-live": "polite" }),
+    box("marketing_consent", "Quero receber ideias de festa e novidades por notificação (opcional). Posso desligar quando quiser."));
+}
+
 function forgotLink() {
   const wa = whatsappLink(state.site.phone);
   const text = encodeURIComponent(`Olá! Esqueci a senha da minha conta no site da ${state.site.business_name}.`);
@@ -1855,7 +1992,66 @@ async function renderAccount(openId) {
         ? h("div", { class: "quote-list" }, quotes.map((q) => quoteItem(q, `#/conta/pedidos/${q.id}`)))
         : h("div", { class: "empty" }, "Você ainda não pediu nenhum orçamento.",
           h("a", { class: "btn btn--primary", href: "#/orcamento" }, "Agendar evento"))),
-    pushCard());
+    pushCard(),
+    privacyCard());
+}
+
+/** Direitos do titular: novidades, baixar os dados e excluir a conta. */
+function privacyCard() {
+  const u = state.user;
+  const news = h("input", { type: "checkbox", checked: u.marketing_consent });
+  news.addEventListener("change", async () => {
+    try {
+      state.user = await api.patch("/auth/me", { marketing_consent: news.checked });
+      toast(news.checked ? "Pronto, você vai receber as novidades." : "Novidades desligadas.");
+    } catch (err) {
+      news.checked = !news.checked;
+      toast(err.message, "error");
+    }
+  });
+  const download = async () => {
+    try {
+      const data = await api.get("/auth/me/export");
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+      const a = h("a", { href: url, download: "meus-dados.json" });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  };
+  return h("section", { class: "privacy-card", "aria-labelledby": "t-priv" },
+    h("h2", { id: "t-priv", style: "font-size:22px" }, "Privacidade e meus dados"),
+    h("label", { class: "check" }, news, h("span", null, "Receber ideias de festa e novidades por notificação")),
+    h("div", { class: "privacy-card__actions" },
+      h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: download }, "Baixar meus dados"),
+      h("button", { class: "btn btn--ghost btn--small btn--danger", type: "button", onclick: deleteAccount }, "Excluir minha conta")),
+    h("p", { class: "muted", style: "font-size:14px" }, "Veja como cuidamos dos seus dados na ", h("a", { href: "#/privacidade" }, "Política de privacidade"), "."));
+}
+
+function deleteAccount() {
+  openModal("Excluir minha conta", (close) => {
+    const form = h("form", { class: "form", novalidate: true },
+      h("p", { class: "form__error", role: "alert", tabindex: "-1" }),
+      h("p", null, "Isto apaga a sua conta, os pedidos de orçamento, as conversas, as fotos enviadas e os comentários. Não dá para desfazer."),
+      passwordField({ label: "Digite a sua senha para confirmar", name: "password", autocomplete: "current-password", required: true }),
+      h("div", { class: "form__actions" },
+        h("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Cancelar"),
+        h("button", { class: "btn btn--primary", type: "submit" }, "Excluir para sempre")));
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      submitting(form, async () => {
+        await api.post("/auth/me/delete", { password: formValues(form).password });
+        close();
+        session.clear();
+        toast("Conta excluída.");
+        go("/");
+      });
+    });
+    return form;
+  });
 }
 
 function editProfile() {
@@ -2204,7 +2400,7 @@ async function renderAdmin(tab, openId) {
   if (!state.user) return go(`/entrar?volta=${encodeURIComponent(currentPath())}`);
   if (!isOwner()) return go("/conta");
   document.title = `Painel | ${state.site.business_name}`;
-  const main = h("div", { class: "admin__main" }, loading());
+  const main = h("main", { class: "admin__main" }, loading());
   const badge = h("span", { class: "badge", "data-unread": true });
   paintBadge(badge);
   fill(root(), header(), h("div", { class: "admin", id: "conteudo" },
@@ -2225,7 +2421,7 @@ async function renderAdmin(tab, openId) {
 const adminFilters = { status: "", q: "" };
 
 async function adminQuotes(main, openId) {
-  const list = h("div", { class: "inbox__list", role: "list" }, loading());
+  const list = h("div", { class: "inbox__list" }, loading());
   const chatArea = h("div", { class: "inbox__chat" },
     h("div", { class: "placeholder" }, h("div", null, icon("chat"), h("p", null, "Escolha um pedido para ver a conversa e os dados do cliente."))));
   const status = h("select", { class: "input", "aria-label": "Filtrar por situação" },
@@ -2598,6 +2794,10 @@ async function adminSite(main) {
       h("div", { class: "form__row" },
         field({ label: "Instagram (sem @)", name: "instagram", value: s.instagram }),
         field({ label: "Cidade", name: "city", value: s.city })),
+      h("div", { class: "form__row" },
+        field({ label: "Razão social", name: "legal_name", value: s.legal_name }),
+        field({ label: "CNPJ", name: "cnpj", value: s.cnpj, placeholder: "00.000.000/0000-00" })),
+      field({ label: "Endereço completo", name: "address", value: s.address, hint: "A lei exige a identificação da empresa em site de quem vende. Aparece no rodapé e nas páginas de privacidade e termos." }),
     ], "Aparece no rodapé do site."));
 }
 
