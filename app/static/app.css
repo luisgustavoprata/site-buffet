@@ -1361,5 +1361,5 @@ td, th, .num { font-variant-numeric: tabular-nums; }
 /* Coluna central com areia bem suave: um único padrão fixo na tela, sem emenda entre seções */
 @media (min-width: 700px) {
   .section:not(.section--dark) > .wrap { position: relative; }
-  .section:not(.section--dark)::before { background: url(/static/areia.svg) 0 0 / 240px 240px repeat fixed; opacity: .55; }
+  .section:not(.section--dark)::before { background: url(/static/papel.svg) 0 0 / 300px 300px repeat fixed; opacity: .5; }
 }
