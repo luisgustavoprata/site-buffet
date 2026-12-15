@@ -722,19 +722,15 @@ h1 em, h2 em { color: var(--copper); }
 @media (max-width: 600px) { .brand--logo img { height: 40px; } }
 @media (max-width: 900px) { .stats__grid .stat:last-child:nth-child(odd) { grid-column: 1 / -1; border-left: 0; } }
 
-/* Folhas da identidade nas laterais (só onde a lateral é larga o bastante para valer a pena). */
-@media (min-width: 1500px) {
-  .section:not(.section--dark) { --leaves: url(/static/laterais.webp) 0 0 / calc(50% - var(--col) / 2) auto repeat-y, url(/static/laterais.webp) 100% 0 / calc(50% - var(--col) / 2) auto repeat-y, ; }
-}
 /* ---------- Margens: coluna central (marfim) com laterais areia e bordas cobre ---------- */
 .section:not(.section--dark) { position: relative; --col: min(1300px, calc(100% - 64px)); --side: #efe4d9; --edge: rgba(180, 112, 62, .45); }
 .section:not(.section--dark) + .section:not(.section--dark)::after { content: ""; position: absolute; top: 0; left: 50%; width: var(--col); transform: translateX(-50%); border-top: 1px solid var(--edge); pointer-events: none; }
 @media (min-width: 700px) {
   .section:not(.section--dark) {
-    background: var(--leaves, ) linear-gradient(90deg, var(--side) calc(50% - var(--col) / 2), var(--bg) calc(50% - var(--col) / 2), var(--bg) calc(50% + var(--col) / 2), var(--side) calc(50% + var(--col) / 2));
+    background: linear-gradient(90deg, var(--side) calc(50% - var(--col) / 2), var(--bg) calc(50% - var(--col) / 2), var(--bg) calc(50% + var(--col) / 2), var(--side) calc(50% + var(--col) / 2));
   }
   .section--sand:not(.section--dark) {
-    background: var(--leaves, ) linear-gradient(90deg, var(--side) calc(50% - var(--col) / 2), var(--sand) calc(50% - var(--col) / 2), var(--sand) calc(50% + var(--col) / 2), var(--side) calc(50% + var(--col) / 2));
+    background: linear-gradient(90deg, var(--side) calc(50% - var(--col) / 2), var(--sand) calc(50% - var(--col) / 2), var(--sand) calc(50% + var(--col) / 2), var(--side) calc(50% + var(--col) / 2));
   }
   .section:not(.section--dark)::before { content: ""; position: absolute; inset: 0; margin: 0 auto; width: var(--col); border-left: 1px solid var(--edge); border-right: 1px solid var(--edge); pointer-events: none; }
   .section--tight { padding-top: clamp(64px, 8vw, 104px); }
@@ -1293,3 +1289,11 @@ h1, h2, h3 { text-wrap: balance; }
 .marquee:focus-within .marquee__track { animation-play-state: paused; }
 @media (hover: hover) { .marquee:hover .marquee__track { animation-play-state: paused; } }
 .legal__actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+
+/* Folhas da identidade nas laterais: uma camada só, fixa na tela, atrás das seções. Sem emendas ao rolar. */
+@media (min-width: 1500px) {
+  body::before, body::after { content: ""; position: fixed; top: 0; bottom: 0; z-index: -1; pointer-events: none; width: calc((100vw - min(1300px, 100vw - 64px)) / 2); background: url(/static/laterais.webp) left center / cover no-repeat, var(--side-color, #efe4d9); }
+  body::before { left: 0; }
+  body::after { right: 0; transform: scaleX(-1); }
+  .section:not(.section--dark) { --side: transparent; }
+}
