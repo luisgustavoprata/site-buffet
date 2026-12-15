@@ -1978,22 +1978,75 @@ async function renderAccount(openId) {
     return;
   }
   const u = state.user;
+  const owner = firstName(state.site.owner_name, "a equipe");
+  const open = quotes.filter((q) => q.status !== "fechado" && q.status !== "nao_fechado");
+  const unread = quotes.reduce((n, q) => n + (q.unread || 0), 0);
+  const today = todayISO();
+  const next = quotes
+    .filter((q) => q.status !== "nao_fechado" && q.event_date >= today)
+    .sort((a, b) => a.event_date.localeCompare(b.event_date))[0];
+  const daysTo = (iso) => Math.round((isoDate(iso) - isoDate(today)) / 86400000);
+  const stat = (value, label) => h("div", { class: "acc-stat" }, h("strong", null, value), h("span", null, label));
+
   fill(area,
-    h("div", { class: "account__head" },
-      h("div", null, h("h1", null, `Olá, ${u.name.split(" ")[0]}`)),
-      h("div", { style: "display:flex;gap:10px;flex-wrap:wrap" },
-        h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: editProfile }, "Meus dados"),
-        h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: changePassword }, "Trocar senha"),
-        h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => session.logout() }, "Sair"),
-        h("a", { class: "btn btn--primary btn--small", href: "#/orcamento" }, "Novo pedido"))),
-    h("section", { "aria-labelledby": "t-pedidos", style: "display:grid;gap:14px" },
-      h("h2", { id: "t-pedidos", style: "font-size:26px" }, "Meus pedidos de orçamento"),
-      quotes.length
-        ? h("div", { class: "quote-list" }, quotes.map((q) => quoteItem(q, `#/conta/pedidos/${q.id}`)))
-        : h("div", { class: "empty" }, "Você ainda não pediu nenhum orçamento.",
-          h("a", { class: "btn btn--primary", href: "#/orcamento" }, "Agendar evento"))),
-    pushCard(),
-    privacyCard());
+    h("section", { class: "acc-hero", "aria-labelledby": "t-ola" },
+      h("div", { class: "acc-hero__text" },
+        h("h1", { id: "t-ola" }, `Olá, ${firstName(u.name)}`),
+        h("p", null, quotes.length
+          ? `Acompanhe aqui o andamento dos seus pedidos e converse direto com ${owner}.`
+          : `Peça um orçamento e converse direto com ${owner}. Tudo fica registrado aqui.`),
+        h("a", { class: "btn btn--copper", href: "#/orcamento" }, "Pedir novo orçamento")),
+      h("div", { class: "acc-hero__stats" },
+        stat(String(open.length), open.length === 1 ? "pedido em andamento" : "pedidos em andamento"),
+        stat(String(unread), unread === 1 ? "mensagem nova" : "mensagens novas"),
+        stat(next ? isoDate(next.event_date).toLocaleDateString("pt-BR", { day: "numeric", month: "short", timeZone: "UTC" }).replace(".", "") : "–", next ? (daysTo(next.event_date) === 0 ? "seu evento é hoje" : `próximo evento, em ${plural(daysTo(next.event_date), "dia", "dias")}`) : "nenhum evento marcado"))),
+
+    h("div", { class: "acc-grid" },
+      h("section", { class: "acc-main", "aria-labelledby": "t-pedidos" },
+        h("h2", { id: "t-pedidos" }, "Meus pedidos de orçamento"),
+        quotes.length
+          ? h("div", { class: "quote-list" }, quotes.map((q) => clientQuote(q, `#/conta/pedidos/${q.id}`)))
+          : h("div", { class: "empty" }, "Você ainda não pediu nenhum orçamento.",
+            h("a", { class: "btn btn--primary", href: "#/orcamento" }, "Agendar evento"))),
+
+      h("aside", { class: "acc-side", "aria-label": "Sua conta" },
+        h("section", { class: "profile-card", "aria-labelledby": "t-perfil" },
+          h("div", { class: "profile-card__who" },
+            h("span", { class: "profile-card__avatar", "aria-hidden": "true" }, u.name.charAt(0).toUpperCase()),
+            h("div", null, h("h2", { id: "t-perfil" }, u.name), h("p", null, "Cliente"))),
+          h("dl", { class: "profile-card__info" },
+            h("div", null, h("dt", null, "E-mail"), h("dd", null, u.email)),
+            u.phone && h("div", null, h("dt", null, "WhatsApp"), h("dd", null, u.phone)),
+            u.city && h("div", null, h("dt", null, "Cidade"), h("dd", null, u.city))),
+          h("div", { class: "profile-card__actions" },
+            h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: editProfile }, "Editar dados"),
+            h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: changePassword }, "Trocar senha"),
+            h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => session.logout() }, "Sair"))),
+        pushCard(),
+        privacyCard())));
+}
+
+const QUOTE_STEPS = ["Enviado", "Conversa", "Proposta", "Fechado"];
+const QUOTE_STEP_AT = { novo: 0, em_conversa: 1, proposta_enviada: 2, fechado: 3 };
+
+/** Cartão de um pedido na área do cliente: data do evento, etapa do andamento e última mensagem. */
+function clientQuote(q, href) {
+  const d = isoDate(q.event_date);
+  const step = QUOTE_STEP_AT[q.status];
+  return h("a", { class: `cq${q.unread ? " has-unread" : ""}`, href },
+    h("div", { class: "cq__date", "aria-hidden": "true" },
+      h("strong", null, String(d.getUTCDate()).padStart(2, "0")),
+      h("span", null, d.toLocaleDateString("pt-BR", { month: "short", timeZone: "UTC" }).replace(".", "")),
+      h("small", null, String(d.getUTCFullYear()))),
+    h("div", { class: "cq__body" },
+      h("p", { class: "cq__title" }, q.event_type, statusPill(q.status)),
+      h("p", { class: "cq__meta" }, [fmtDate(q.event_date), plural(q.guests, "convidado", "convidados"), q.location].filter(Boolean).join(" · ")),
+      step !== undefined && h("ol", { class: "cq__steps", "aria-label": `Etapa ${step + 1} de 4: ${QUOTE_STEPS[step]}` },
+        QUOTE_STEPS.map((name, n) => h("li", { class: n < step ? "is-done" : n === step ? "is-current" : "", "aria-hidden": "true" }, name))),
+      h("p", { class: "cq__last" }, q.last_message || "Ainda sem mensagens.")),
+    h("div", { class: "cq__side" },
+      q.unread ? h("span", { class: "badge", "aria-label": plural(q.unread, "mensagem nova", "mensagens novas") }, q.unread) : null,
+      h("span", { class: "cq__go" }, relative(q.last_message_at), h("em", null, "Abrir conversa"))));
 }
 
 /** Direitos do titular: novidades, baixar os dados e excluir a conta. */
