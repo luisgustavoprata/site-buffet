@@ -633,17 +633,34 @@ def ranking_answer(db: Session, q: str, today: date) -> dict:
             [[n, counts[n], brl(v)] for n, v in by[:10]],
         )
     ranked = sorted(events, key=lambda e: -results[e.id]["contribution"])[:10]
+
+    def cost(e):
+        r = results[e.id]
+        return r["cmv"] + r["direct_costs"]
+
     table = [
-        [e.code, fdate(e.event_date), e.client, e.guests, brl(results[e.id]["gross"]),
-         brl(results[e.id]["contribution"])]
+        [e.code, fdate(e.event_date), e.client, e.guests, brl(results[e.id]["gross"]), brl(cost(e)),
+         brl(results[e.id]["contribution"]),
+         f"{results[e.id]['contribution'] / results[e.id]['gross'] * 100:.0f}%"
+         if results[e.id]["gross"] else "-"]
         for e in ranked
     ]  # fmt: skip
     best = ranked[0]
     return _reply(
-        f"Evento mais lucrativo ({label}): {best.code}, {best.client}, "
-        f"com contribuição de {brl(results[best.id]['contribution'])} "
-        "(receita menos insumos e custos diretos).",
-        ["Evento", "Data", "Cliente", "Convidados", "Receita bruta", "Contribuição"],
+        f"Evento mais lucrativo ({label}): {best.code}, {best.client}. Receita "
+        f"{brl(results[best.id]['gross'])}, custo do evento {brl(cost(best))} (insumos e custos "
+        f"diretos), sobrou {brl(results[best.id]['contribution'])}, antes das despesas fixas "
+        "e dos impostos.",
+        [
+            "Evento",
+            "Data",
+            "Cliente",
+            "Convidados",
+            "Receita bruta",
+            "Custo do evento",
+            "Sobrou",
+            "Margem",
+        ],
         table,
     )
 
