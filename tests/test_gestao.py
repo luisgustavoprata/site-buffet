@@ -370,3 +370,12 @@ def test_import_fixes_an_impossible_pricing_margin(client, owner, gestao):
     assert saved["profit_margin"] == 0.3
     assert saved["items"][0]["per_guest"] == 0.12
     assert saved["result"]["suggested_price"] > 0
+
+
+def test_summary_warns_about_past_events_still_confirmed(gestao):
+    gestao.event(event_date="2030-01-03", status="confirmado", client="Já aconteceu")
+    gestao.event(event_date="2030-01-03", status="realizado", client="Já fechado")
+    gestao.event(event_date="2030-03-01", status="confirmado", client="Futuro")
+    body = gestao.get("/resumo", ano=2030)
+    assert [e["client"] for e in body["overdue"]] == ["Já aconteceu"]
+    assert [e["client"] for e in body["upcoming"]] == ["Futuro"]

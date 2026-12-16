@@ -1278,3 +1278,6 @@ body:has(.push-invite) .wa-float, body:has(dialog[open]) .wa-float { display: no
 .btn--sm, .btn--small { min-height: 32px; }
 .link-arrow { min-height: 32px; }
 .account-link { min-height: 32px; }
+
+/* "Apagar" das tabelas da Gestão: área de toque maior e afastada do vizinho. */
+.fin-del.link-btn { min-height: 32px; padding: 0 8px; }
