@@ -11,6 +11,7 @@ from pydantic import (
     Field,
     PlainSerializer,
     field_validator,
+    model_validator,
 )
 
 from app.models import QuoteStatus, Role
@@ -709,3 +710,29 @@ class AssistantIn(BaseModel):
 class PurchaseSheetIn(BaseModel):
     guests: int = Field(ge=1, le=20000)
     event_type: str | None = Field(default=None, max_length=80)
+
+
+class ReceiptItemIn(Input):
+    """Linha do cupom: insumo existente (item_id) ou novo (nome, categoria, unidade)."""
+
+    item_id: int | None = None
+    new_name: str | None = Field(default=None, min_length=1, max_length=120)
+    new_category: str | None = Field(default=None, min_length=1, max_length=60)
+    new_unit: str | None = Field(default=None, min_length=1, max_length=20)
+    quantity: Qty
+    unit_cost: Money
+
+    @model_validator(mode="after")
+    def needs_an_item(self) -> "ReceiptItemIn":
+        if self.item_id is None and not (self.new_name and self.new_category and self.new_unit):
+            raise ValueError(
+                "Escolha o insumo do estoque ou informe nome, categoria e unidade do novo."
+            )
+        return self
+
+
+class ReceiptSaveIn(Input):
+    entry_date: date
+    supplier: str = Field(default="", max_length=120)
+    invoice: str = Field(default="", max_length=40)
+    items: list[ReceiptItemIn] = Field(min_length=1, max_length=200)

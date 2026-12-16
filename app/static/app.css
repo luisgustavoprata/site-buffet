@@ -1470,3 +1470,25 @@ body:has(.consent) .wa-float { bottom: 104px; }
   .cq__date strong { font-size: 26px; }
 }
 @media (prefers-reduced-motion: reduce) { .cq { transition: none; } .cq:hover { transform: none; } }
+
+/* Leitura de cupom */
+dialog.modal.modal--wide { width: min(980px, calc(100vw - 24px)); }
+.rcp { display: grid; gap: .9rem; }
+.rcp__file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.rcp__file:focus-visible + .rcp__preview, label[for="rcp-file"]:focus-within { outline: 2px solid var(--wine, #6b1f2e); }
+.rcp__preview { max-width: 100%; max-height: 320px; object-fit: contain; border: 1px solid var(--line, #e6dcd2); border-radius: 8px; justify-self: start; }
+.rcp__table td { vertical-align: top; padding: .4rem .35rem; }
+.rcp__table .input { min-width: 0; width: 100%; }
+.rcp__table .num { text-align: right; }
+.rcp__unit { margin-top: .3rem; max-width: 6rem; }
+.rcp__new { display: grid; gap: .3rem; margin-top: .3rem; }
+.rcp__table tr.is-warn td { background: #fff4d6; }
+.rcp__sum { font-size: 1.1rem; margin: 0; }
+.rcp__warn { color: #8a3b00; margin: 0; font-weight: 600; }
+.rcp__warn:empty { display: none; }
+@media (max-width: 700px) {
+  .rcp__table thead { display: none; }
+  .rcp__table tr { display: grid; gap: .3rem; padding: .6rem 0; border-bottom: 1px solid var(--line, #e6dcd2); }
+  .rcp__table td { display: block; padding: 0; }
+  .rcp__table td[data-label]::before { content: attr(data-label); display: block; font-size: .8rem; color: var(--muted, #6b6258); }
+}

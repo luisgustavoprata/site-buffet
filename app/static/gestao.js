@@ -206,6 +206,163 @@ function stockInForm(row, onSaved) {
   });
 }
 
+/* ---------- Cupom fiscal: foto, conferência e gravação ---------- */
+
+const NEW_ITEM = "novo";
+
+function receiptModal(onSaved) {
+  openModal("Ler cupom de compra", (close) => {
+    const body = h("div", { class: "rcp" });
+    const show = (...kids) => fill(body, ...kids);
+    const picker = h("input", { type: "file", accept: "image/*", capture: "environment", class: "rcp__file", id: "rcp-file", "aria-label": "Foto do cupom" });
+    const preview = h("img", { class: "rcp__preview", alt: "Pré-visualização do cupom", hidden: true });
+    const error = h("p", { class: "form__error", role: "alert", tabindex: "-1" });
+    const go = h("button", { class: "btn btn--primary", type: "button", disabled: true }, "Ler cupom");
+    picker.addEventListener("change", () => {
+      const file = picker.files[0];
+      go.disabled = !file;
+      preview.hidden = !file;
+      if (file) {
+        const reader = new FileReader(); // data: (a política de segurança do site não aceita blob:)
+        reader.onload = () => (preview.src = reader.result);
+        reader.readAsDataURL(file);
+      }
+    });
+    go.addEventListener("click", async () => {
+      const data = new FormData();
+      data.append("photo", picker.files[0]);
+      go.disabled = true;
+      go.textContent = "Lendo o cupom…";
+      error.textContent = "";
+      try {
+        review(await api.request("POST", `${G}/cupom/ler`, { body: data }));
+      } catch (err) {
+        error.textContent = `${err.message} Você também pode lançar a compra à mão.`;
+        go.disabled = false;
+        go.textContent = "Ler cupom";
+      }
+    });
+    show(
+      h("p", { class: "field__hint" }, "Tire uma foto do cupom, com boa luz e o papel esticado. Nada é gravado antes de você conferir."),
+      h("label", { class: "btn btn--ghost", for: "rcp-file" }, "Tirar foto ou escolher imagem"), picker, preview, error,
+      h("div", { class: "form__actions" }, h("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Cancelar"), go));
+
+    function review(found) {
+      const rows = h("tbody");
+      const sum = h("b");
+      const warn = h("p", { class: "rcp__warn", role: "status" });
+      const date = field({ label: "Data da compra", name: "entry_date", type: "date", required: true, value: found.date || todayISO() });
+      const supplier = field({ label: "Fornecedor", name: "supplier", value: found.supplier || "", maxlength: 120 });
+      const invoice = field({ label: "Nº da nota", name: "invoice", value: found.invoice || "", maxlength: 40 });
+      const lines = [];
+      const money = (v) => (Number.isFinite(v) ? BRL.format(v) : "–");
+      const itemOptions = () => [
+        h("option", { value: "" }, "Escolha…"),
+        h("option", { value: NEW_ITEM }, "➕ Novo insumo"),
+        ...gdata.items.filter((i) => i.active).map((i) => h("option", { value: i.id }, `${i.name} (${i.unit})`)),
+      ];
+      const input = (value, label, cls = "") => h("input", { class: `input ${cls}`.trim(), value, inputmode: "decimal", autocomplete: "off", "aria-label": label });
+
+      function refresh() {
+        const total = lines.reduce((t, l) => t + (parseNum(l.qty.value) || 0) * (parseNum(l.price.value) || 0), 0);
+        sum.textContent = BRL.format(total);
+        const printed = found.total;
+        warn.textContent = printed && Math.abs(total - printed) > 0.05
+          ? `A soma (${BRL.format(total)}) é diferente do total do cupom (${BRL.format(printed)}). Confira os valores ou acrescente o que faltou.`
+          : "";
+      }
+      function addLine(it = {}) {
+        const select = h("select", { class: "input", "aria-label": "Insumo" }, itemOptions());
+        select.value = it.item_id ? String(it.item_id) : it.name ? NEW_ITEM : "";
+        const name = h("input", { class: "input", value: it.name || "", placeholder: "Nome do novo insumo", maxlength: 120, "aria-label": "Nome do novo insumo" });
+        const cat = h("select", { class: "input", "aria-label": "Categoria do novo insumo" }, gdata.config.item_categories.map((c) => h("option", { value: c }, c)));
+        const unit = h("input", { class: "input rcp__unit", value: it.unit || "un", maxlength: 20, "aria-label": "Unidade" });
+        const qtyIn = input(numText(it.qty ?? 1), "Quantidade", "num");
+        const price = input(numText(it.unit_price, 4), "Valor unitário (ou por kg)", "num");
+        const total = input(numText(it.total, 2), "Total da linha", "num");
+        const newBox = h("div", { class: "rcp__new" }, name, cat);
+        const line = { select, name, cat, unit, qty: qtyIn, price, total, tr: null, flag: !!it.warn };
+        const sync = () => {
+          newBox.hidden = select.value !== NEW_ITEM;
+          const item = gdata.items.find((i) => String(i.id) === select.value);
+          if (item) unit.value = item.unit;
+          unit.disabled = select.value !== NEW_ITEM && !!item;
+        };
+        const recalc = () => {
+          const t = (parseNum(qtyIn.value) || 0) * (parseNum(price.value) || 0);
+          total.value = numText(Math.round(t * 100) / 100, 2);
+          line.tr.classList.remove("is-warn");
+          refresh();
+        };
+        qtyIn.addEventListener("input", recalc);
+        price.addEventListener("input", recalc);
+        total.addEventListener("input", () => {
+          const q = parseNum(qtyIn.value), t = parseNum(total.value);
+          if (q && Number.isFinite(t)) price.value = numText(Math.round((t / q) * 10000) / 10000, 4);
+          line.tr.classList.remove("is-warn");
+          refresh();
+        });
+        select.addEventListener("change", sync);
+        line.tr = h("tr", { class: it.warn ? "is-warn" : "" },
+          h("td", { "data-label": "Insumo" }, select, newBox),
+          h("td", { "data-label": "Qtd" }, qtyIn, unit),
+          h("td", { "data-label": "Valor unit." }, price),
+          h("td", { "data-label": "Total" }, total),
+          h("td", null, h("button", { class: "btn btn--ghost btn--small", type: "button", "aria-label": "Remover linha", onclick: () => { lines.splice(lines.indexOf(line), 1); line.tr.remove(); refresh(); } }, "Remover")));
+        lines.push(line);
+        rows.append(line.tr);
+        sync();
+      }
+      (found.items.length ? found.items : [{}]).forEach(addLine);
+      refresh();
+
+      const save = h("button", { class: "btn btn--primary", type: "button" }, "Confirmar compra");
+      const err = h("p", { class: "form__error", role: "alert", tabindex: "-1" });
+      save.addEventListener("click", async () => {
+        const items = [];
+        for (const [n, l] of lines.entries()) {
+          const q = parseNum(l.qty.value), p = parseNum(l.price.value);
+          const label = `Linha ${n + 1}`;
+          if (!l.select.value) { err.textContent = `${label}: escolha o insumo.`; return; }
+          if (!(q > 0) || !Number.isFinite(p) || p < 0) { err.textContent = `${label}: confira quantidade e valor (use números, ex.: 12,5).`; return; }
+          const row = { quantity: q, unit_cost: p };
+          if (l.select.value === NEW_ITEM) {
+            if (!l.name.value.trim()) { err.textContent = `${label}: dê um nome ao novo insumo.`; return; }
+            Object.assign(row, { new_name: l.name.value.trim(), new_category: l.cat.value, new_unit: l.unit.value.trim() || "un" });
+          } else row.item_id = Number(l.select.value);
+          items.push(row);
+        }
+        if (!items.length) { err.textContent = "Acrescente pelo menos um item."; return; }
+        save.disabled = true;
+        try {
+          const done = await api.post(`${G}/cupom/gravar`, {
+            entry_date: date.querySelector("input").value, supplier: supplier.querySelector("input").value.trim(),
+            invoice: invoice.querySelector("input").value.trim(), items,
+          });
+          close();
+          toast(`${done.compras} compra(s) lançada(s): ${BRL.format(done.total)}.`);
+          await loadBasics();
+          onSaved?.();
+        } catch (e) {
+          err.textContent = e.message;
+          save.disabled = false;
+        }
+      });
+      show(
+        h("p", { class: "field__hint" }, found.items.length
+          ? "Confira o que foi lido. Linhas em destaque podem ter números errados. Corrija, remova ou acrescente itens antes de confirmar."
+          : "Não consegui achar itens nessa foto. Acrescente-os abaixo ou tente outra foto."),
+        h("div", { class: "form__row" }, date, supplier), invoice,
+        h("div", { class: "table-wrap" }, h("table", { class: "table rcp__table" },
+          h("thead", null, h("tr", null, ["Insumo", "Quantidade", "Valor unit. (R$)", "Total (R$)", ""].map((t) => h("th", { scope: "col" }, t)))), rows)),
+        h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => { addLine(); lines.at(-1).select.focus(); } }, "+ Acrescentar item"),
+        h("p", { class: "rcp__sum" }, "Total da compra: ", sum), warn, err,
+        h("div", { class: "form__actions" }, h("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Cancelar"), save));
+    }
+    return body;
+  }, { className: "modal--wide" });
+}
+
 function stockOutForm(row, onSaved, preset = {}) {
   formModal(row ? "Editar saída" : "Nova saída", {
     fields: () => {
@@ -328,6 +485,7 @@ async function adminGestao(main, sub = "resumo") {
       h("div", null, h("h1", null, "Gestão")),
       h("div", { class: "fin-quick", role: "group", "aria-label": "Lançamentos rápidos" },
         quick("Compra", () => stockInForm(null, reload)),
+        h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => receiptModal(reload) }, "📷 Ler cupom"),
         quick("Saída", () => stockOutForm(null, reload)),
         quick("Despesa", () => expenseForm(null, reload)),
         quick("Evento", () => eventForm(null, reload)))),

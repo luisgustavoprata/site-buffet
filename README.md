@@ -181,3 +181,7 @@ enviada fora da janela). Para enviar todo dia, use um plano pago ou um monitor q
 ## Licença
 
 MIT
+
+## Leitura de cupom por foto (Gestão)
+
+Botão "Ler cupom" na Gestão: a dona fotografa o cupom, o servidor lê o texto com o Tesseract (OCR em português, instalado no `Dockerfile`, sem serviço externo) e mostra uma tela de conferência para corrigir, remover e acrescentar itens. Só depois de "Confirmar compra" as compras entram no estoque. A foto não é guardada. Sem o Tesseract (ambiente local), o botão avisa que a leitura não está disponível. A leitura erra com foto escura ou torta, por isso a conferência é obrigatória.
