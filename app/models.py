@@ -120,6 +120,7 @@ class SiteContent(Base):
     faq: Mapped[list] = mapped_column(JSON, default=list)
     testimonials: Mapped[list] = mapped_column(JSON, default=list)
     included: Mapped[list] = mapped_column(JSON, default=list)
+    quick_replies: Mapped[list] = mapped_column(JSON, default=list)  # só a dona vê
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
@@ -215,6 +216,7 @@ class Quote(Base):
     last_message_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     # Última mensagem que cada lado já leu: as de id maior contam como "não lidas".
     client_read_id: Mapped[int] = mapped_column(Integer, default=0)
+    reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     owner_read_id: Mapped[int] = mapped_column(Integer, default=0)
 
     client: Mapped[User] = relationship(lazy="joined")

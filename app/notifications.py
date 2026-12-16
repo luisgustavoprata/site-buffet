@@ -20,7 +20,17 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.models import AppSecret, PushDevice, PushPlan, Quote, Role, SiteContent, User, utcnow
+from app.models import (
+    AppSecret,
+    PushDevice,
+    PushPlan,
+    Quote,
+    QuoteStatus,
+    Role,
+    SiteContent,
+    User,
+    utcnow,
+)
 from app.models import Message as ChatMessage
 from app.webpush import Device, Vapid
 
@@ -439,6 +449,35 @@ def alert_message(db: Session, settings: Settings, sender: Sender, message_id: i
             "tag": f"pedido-{quote.id}",
         },
     )
+
+
+def remind_stale(db: Session, settings: Settings, sender: Sender, now: datetime) -> int:
+    """Proposta enviada há dias sem resposta do cliente: um lembrete só, por pedido."""
+    if settings.reminder_days <= 0:
+        return 0
+    quotes = db.scalars(
+        select(Quote).where(
+            Quote.status == QuoteStatus.PROPOSAL,
+            Quote.reminded_at.is_(None),
+            Quote.last_message_at <= now - timedelta(days=settings.reminder_days),
+        )
+    )
+    sent = 0
+    for quote in quotes:
+        quote.reminded_at = now
+        sent += _alert(
+            db,
+            settings,
+            sender,
+            PushDevice.user_id == quote.client_id,
+            {
+                "title": "Sua proposta está esperando resposta",
+                "body": f"Pedido de {quote.event_type}: veja a proposta e responda por aqui.",
+                "url": f"/#/conta/pedidos/{quote.id}",
+                "tag": f"pedido-{quote.id}",
+            },
+        )
+    return sent
 
 
 def run_alert(app_state, alert: Callable[..., int], target_id: int) -> None:

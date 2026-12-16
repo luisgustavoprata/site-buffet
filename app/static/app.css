@@ -1492,3 +1492,29 @@ dialog.modal.modal--wide { width: min(980px, calc(100vw - 24px)); }
   .rcp__table td { display: block; padding: 0; }
   .rcp__table td[data-label]::before { content: attr(data-label); display: block; font-size: .8rem; color: var(--muted, #6b6258); }
 }
+
+/* Respostas prontas, desistir/imprimir e aviso de data */
+.chat__replies { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 12px 0; border-top: 1px solid var(--line); background: var(--paper); }
+.chat__replies[hidden] { display: none; }
+.chat__replies .chip { min-height: 36px; cursor: pointer; }
+.quote-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.busy-note { color: #8a3b00; font-weight: 600; }
+.busy-note[hidden] { display: none; }
+.print-sheet { display: none; }
+@media print {
+  body.is-printing > *:not(.print-sheet) { display: none !important; }
+  body.is-printing .print-sheet { display: block; color: #000; background: #fff; padding: 0; font: 12pt/1.5 system-ui, sans-serif; }
+  .print-sheet h1 { font-size: 18pt; margin: 0 0 8pt; }
+  .print-sheet h2 { font-size: 13pt; margin: 14pt 0 4pt; }
+  .print-sheet__msg { break-inside: avoid; margin: 0 0 6pt; }
+  .print-sheet__foot { margin-top: 16pt; font-size: 9pt; color: #555; }
+}
+
+/* Alvos de toque de pelo menos 32 px (WCAG 2.2) */
+.link-btn { padding: 8px 6px; min-height: 32px; }
+.forgot a, .footer__legal a, .consent a, .legal-nav a { display: inline-flex; align-items: center; min-height: 32px; }
+/* No celular, os avisos não se empilham: o botão do WhatsApp espera o aviso de cookies e o convite sumirem */
+@media (max-width: 700px) {
+  body:has(.consent) .wa-wrap, body:has(.push-invite) .wa-wrap { display: none; }
+}
+.check input[type="checkbox"] { width: 24px; height: 24px; }

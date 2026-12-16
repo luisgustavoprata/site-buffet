@@ -32,7 +32,7 @@ from app.deps import client_ip, get_today
 from app.ipguard import COOKIE, COUNTRY_URLS, VPN_URLS, IpGuard, env_sources, parse_ip
 from app.legal import purge_expired
 from app.models import Image, SiteContent, utcnow
-from app.notifications import run_due
+from app.notifications import remind_stale, run_due
 from app.ratelimit import LoginLimiter
 from app.routers import auth, gestao, menu, portfolio, push, quotes, site
 from app.security import hash_password
@@ -175,6 +175,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def push_tick() -> None:
         with session_factory.begin() as db:
             run_due(db, settings, utcnow(), app.state.push_sender, random.Random())
+            remind_stale(db, settings, app.state.push_sender, utcnow())
 
     async def push_loop() -> None:
         """Confere a cada minuto se chegou a hora de alguma notificação programada."""

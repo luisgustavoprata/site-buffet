@@ -37,6 +37,8 @@ NEW_COLUMNS = [
     ("site_content", "faq", "JSON"),
     ("site_content", "testimonials", "JSON"),
     ("site_content", "included", "JSON"),
+    ("site_content", "quick_replies", "JSON"),
+    ("quotes", "reminded_at", "TIMESTAMP WITH TIME ZONE"),
     ("site_content", "legal_name", "VARCHAR(160) DEFAULT ''"),
     ("site_content", "cnpj", "VARCHAR(20) DEFAULT ''"),
     ("site_content", "address", "VARCHAR(200) DEFAULT ''"),

@@ -128,6 +128,23 @@ DEMO_TEXTS = {
     "phone": "(64) 98113-1047",
     "email": "brunoiseoficial@gmail.com",
     "instagram": "brunoisegastronomia_buffet",
+    "quick_replies": [
+        {
+            "title": "Pedir detalhes",
+            "text": "Olá! Obrigada pelo contato. Para montar o orçamento, me conte: o horário do "
+            "evento, se o local já está definido e se há convidados com restrição alimentar.",
+        },
+        {
+            "title": "Data disponível",
+            "text": "Boa notícia: a sua data está disponível! Posso te enviar uma proposta de "
+            "cardápio e valores ainda hoje.",
+        },
+        {
+            "title": "Marcar degustação",
+            "text": "Que tal marcarmos uma degustação? Assim você prova os pratos e ajustamos o "
+            "cardápio. Qual dia e horário ficam bons para você?",
+        },
+    ],
     "faq": [
         {
             "question": "Com quanto tempo de antecedência devo reservar?",

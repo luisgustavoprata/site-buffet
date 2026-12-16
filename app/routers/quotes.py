@@ -6,7 +6,7 @@ em qualquer hospedagem, inclusive no plano gratuito do Render.
 """
 
 import secrets
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Annotated
 
 from fastapi import (
@@ -24,9 +24,10 @@ from sqlalchemy import and_, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from app.deps import CurrentUser, OwnerUser, SessionDep, SettingsDep, TodayDep
-from app.models import Message, Quote, QuoteStatus, Role, User, utcnow
+from app.models import FinanceEvent, Message, Quote, QuoteStatus, Role, User, utcnow
 from app.notifications import alert_message, alert_new_quote, run_alert
 from app.schemas import (
+    BusyDate,
     ClientSummary,
     ErrorResponse,
     MessageCreate,
@@ -191,6 +192,24 @@ def unread(db: SessionDep, user: CurrentUser) -> Unread:
             select(func.count()).select_from(Quote).where(Quote.status == QuoteStatus.NEW)
         )
     return Unread(unread=count or 0, new_quotes=new_quotes or 0)
+
+
+@router.get(
+    "/quotes/data-ocupada",
+    response_model=BusyDate,
+    summary="Avisa se já há evento do buffet na data (sem mostrar de quem)",
+)
+def busy_date(data: date, db: SessionDep, _user: CurrentUser) -> BusyDate:
+    taken = db.scalar(
+        select(func.count(FinanceEvent.id)).where(
+            FinanceEvent.event_date == data, FinanceEvent.status.in_(("confirmado", "realizado"))
+        )
+    ) or db.scalar(
+        select(func.count(Quote.id)).where(
+            Quote.event_date == data, Quote.status == QuoteStatus.CLOSED
+        )
+    )
+    return BusyDate(busy=bool(taken))
 
 
 @router.get(
@@ -417,3 +436,27 @@ def reset_client_password(
     password = "-".join(parts)
     client.password_hash = hash_password(password, settings.password_iterations)
     return TemporaryPassword(password=password)
+
+
+@router.post(
+    "/quotes/{quote_id}/desistir",
+    response_model=QuoteOut,
+    summary="O cliente desiste do pedido",
+    responses=NOT_FOUND,
+)
+def withdraw(
+    quote_id: int, db: SessionDep, user: CurrentUser, request: Request, tasks: BackgroundTasks
+) -> QuoteOut:
+    quote = _get_quote(db, quote_id, user)
+    if user.is_owner:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Só o cliente pode desistir do pedido.")
+    if quote.status in (QuoteStatus.CLOSED, QuoteStatus.DECLINED):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Este pedido já foi encerrado. Fale com o buffet pela conversa.",
+        )
+    message = _post(db, quote, user, body="Desisti deste pedido. Obrigado(a) pela atenção!")
+    quote.status = QuoteStatus.DECLINED
+    db.commit()
+    tasks.add_task(run_alert, request.app.state, alert_message, message.id)
+    return _summaries(db, [quote], user)[0]

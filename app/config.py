@@ -47,6 +47,7 @@ class Settings:
     )
     # Prazos de retenção, em meses (0 desliga a regra). Veja a política de privacidade.
     retention_declined_months: int = 12  # pedidos que não fecharam
+    reminder_days: int = 3  # lembra o cliente de uma proposta sem resposta (0 desliga)
     retention_closed_months: int = 60  # pedidos fechados: o prazo fiscal e do CDC
     retention_idle_account_months: int = 24  # contas que nunca pediram orçamento nem comentaram
     push_subject: str = "mailto:contato@brunoisegastronomia.com.br"
@@ -83,6 +84,7 @@ class Settings:
             push_scheduler=_bool(env.get("PUSH_SCHEDULER"), True),
             public_url=(env.get("PUBLIC_URL") or "").rstrip("/"),
             retention_declined_months=int(env.get("RETENTION_DECLINED_MONTHS") or 12),
+            reminder_days=int(env.get("REMINDER_DAYS") or 3),
             retention_closed_months=int(env.get("RETENTION_CLOSED_MONTHS") or 60),
             retention_idle_account_months=int(env.get("RETENTION_IDLE_ACCOUNT_MONTHS") or 24),
             push_subject=env.get("PUSH_SUBJECT") or cls.push_subject,

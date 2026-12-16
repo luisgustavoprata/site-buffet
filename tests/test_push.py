@@ -269,3 +269,30 @@ def test_device_cap_per_user(client, ana):
     extra = device()
     extra["endpoint"] = "https://fcm.googleapis.com/fcm/send/extra"
     assert client.post("/push/devices", json=extra, headers=ana).status_code == 429
+
+
+def test_stale_proposal_gets_one_reminder(api, app, client, ana, owner, outbox):
+    from app.notifications import remind_stale
+
+    assert (
+        client.post(
+            "/push/devices", json=device("https://fcm.googleapis.com/fcm/send/ana"), headers=ana
+        ).status_code
+        == 201
+    )
+    quote = api.quote(ana)
+    client.patch(f"/admin/quotes/{quote['id']}", json={"status": "proposta_enviada"}, headers=owner)
+    settings, later = app.state.settings, datetime.now(UTC) + timedelta(days=4)
+    with app.state.session_factory.begin() as db:
+        assert (
+            remind_stale(db, settings, app.state.push_sender, datetime.now(UTC)) == 0
+        )  # cedo demais
+    before = len(outbox)
+    with app.state.session_factory.begin() as db:
+        assert remind_stale(db, settings, app.state.push_sender, later) == 1
+    assert (
+        outbox[-1][1]["title"] == "Sua proposta está esperando resposta"
+        and len(outbox) == before + 1
+    )
+    with app.state.session_factory.begin() as db:
+        assert remind_stale(db, settings, app.state.push_sender, later) == 0  # um lembrete só

@@ -185,3 +185,10 @@ MIT
 ## Leitura de cupom por foto (Gestão)
 
 Botão "Ler cupom" na Gestão: a dona fotografa o cupom, o servidor lê o texto com o Tesseract (OCR em português, instalado no `Dockerfile`, sem serviço externo) e mostra uma tela de conferência para corrigir, remover e acrescentar itens. Só depois de "Confirmar compra" as compras entram no estoque. A foto não é guardada. Sem o Tesseract (ambiente local), o botão avisa que a leitura não está disponível. A leitura erra com foto escura ou torta, por isso a conferência é obrigatória.
+
+## Melhorias de experiência (auditoria de dezembro/2026)
+
+- **Respostas prontas** (só a dona vê): edite em Textos e fotos do site; aparecem como botões na conversa (`/admin/quick-replies`).
+- **Aviso de data ocupada** no pedido de orçamento: só diz "sim" ou "não" (evento confirmado/realizado ou pedido fechado na data), sem expor dados (`GET /quotes/data-ocupada`).
+- **Desistir do pedido** (cliente) e **imprimir/salvar em PDF** o resumo do pedido e da conversa (impressão do navegador, sem biblioteca).
+- **Lembrete automático**: proposta enviada sem resposta há `REMINDER_DAYS` dias (padrão 3, 0 desliga) gera um lembrete por notificação, uma vez por pedido. Só roda com `PUSH_SCHEDULER=true`.

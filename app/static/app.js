@@ -629,6 +629,13 @@ const PUSH_INVITE_KEY = "buffet.push.convite";
 /** Convite discreto para ativar, para clientes logados que ainda não decidiram. */
 async function pushInvite() {
   if (!state.user || document.querySelector(".push-invite") || pushInvite.shown) return;
+  if (document.querySelector(".consent")) { // um aviso de cada vez: espera o de privacidade ser fechado
+    if (!pushInvite.waiting) {
+      pushInvite.waiting = true;
+      setTimeout(() => { pushInvite.waiting = false; pushInvite(); }, 4000);
+    }
+    return;
+  }
   try {
     const last = Number(localStorage.getItem(PUSH_INVITE_KEY) || 0);
     if (Date.now() - last < 14 * 86400000) return; // "agora não": pergunta de novo em 2 semanas
@@ -1774,6 +1781,16 @@ function renderQuoteForm() {
   const typeField = h("div", { class: "field" }, h("span", { class: "field__label" }, "Que tipo de evento?"), typeTiles,
     h("p", { class: "field__error", "data-error-for": "event_type" }));
   const dateField = field({ label: "Data do evento", name: "event_date", type: "date", required: true, min: todayISO() });
+  const busyNote = h("p", { class: "field__hint busy-note", role: "status", hidden: true },
+    "Já temos evento marcado nessa data. Ainda dá para pedir o orçamento: a Gracielle confirma se há como atender.");
+  dateField.append(busyNote);
+  dateField.querySelector("input").addEventListener("change", async (e) => {
+    busyNote.hidden = true;
+    if (!e.target.value) return;
+    try {
+      busyNote.hidden = !(await api.get(`/quotes/data-ocupada?data=${e.target.value}`)).busy;
+    } catch { /* sem aviso: o pedido segue normalmente */ }
+  });
   const locationField = field({ label: "Local do evento", name: "location", required: true, placeholder: "Salão, chácara, casa… e a cidade" });
   const detailsField = field({ label: "Conte como você imagina a festa", name: "details", as: "textarea", placeholder: "Cardápio que gosta, restrições alimentares, horário, estilo da festa…", hint: "Opcional, mas ajuda a preparar uma proposta certeira." });
   // Cada item da revisão abre só o campo dele numa aba, sem voltar ao começo.
@@ -2047,6 +2064,45 @@ function clientQuote(q, href) {
     h("div", { class: "cq__side" },
       q.unread ? h("span", { class: "badge", "aria-label": plural(q.unread, "mensagem nova", "mensagens novas") }, q.unread) : null,
       h("span", { class: "cq__go" }, relative(q.last_message_at), h("em", null, "Abrir conversa"))));
+}
+
+/** Resumo do pedido e da conversa para imprimir ou salvar em PDF (sem biblioteca: usa a impressão do navegador). */
+function printQuote(quote) {
+  const sheet = h("div", { class: "print-sheet" },
+    h("h1", null, `${state.site.business_name} · Pedido de orçamento`),
+    h("p", null, h("b", null, quote.event_type), ` em ${fmtDate(quote.event_date)} · ${plural(quote.guests, "convidado", "convidados")} · ${quote.location}`),
+    quote.budget && h("p", null, `Investimento previsto: ${quote.budget}`),
+    h("p", null, "Situação: ", STATUS[quote.status] || quote.status),
+    quote.details && h("p", { style: "white-space:pre-wrap" }, quote.details),
+    h("h2", null, "Conversa"),
+    quote.messages.filter((m) => m.body).map((m) => h("p", { class: "print-sheet__msg" },
+      h("b", null, `${m.from_owner ? firstName(state.site.owner_name, "Buffet") : "Cliente"} · ${new Date(m.created_at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}: `), m.body)),
+    h("p", { class: "print-sheet__foot" }, `Gerado em ${new Date().toLocaleDateString("pt-BR")}. Valores e condições valem só quando confirmados pelo buffet.`));
+  document.body.append(sheet);
+  document.body.classList.add("is-printing");
+  const done = () => { sheet.remove(); document.body.classList.remove("is-printing"); window.removeEventListener("afterprint", done); };
+  window.addEventListener("afterprint", done);
+  window.print();
+}
+
+function withdrawQuote(quote, onDone) {
+  openModal("Desistir do pedido?", (close) => h("div", { class: "form" },
+    h("p", null, "O pedido será encerrado e a Gracielle recebe um aviso. Se mudar de ideia, é só abrir um novo pedido."),
+    h("p", { class: "form__error", role: "alert", tabindex: "-1" }),
+    h("div", { class: "form__actions" },
+      h("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Voltar"),
+      h("button", { class: "btn btn--primary", type: "button", onclick: async (e) => {
+        e.currentTarget.disabled = true;
+        try {
+          await api.post(`/quotes/${quote.id}/desistir`);
+          close();
+          toast("Pedido encerrado.");
+          onDone();
+        } catch (err) {
+          e.currentTarget.disabled = false;
+          e.currentTarget.closest(".form").querySelector(".form__error").textContent = err.message;
+        }
+      } }, "Desistir do pedido"))));
 }
 
 /** Direitos do titular: novidades, baixar os dados e excluir a conta. */
@@ -2372,9 +2428,23 @@ async function chatView(quoteId, { back, onStatus } = {}) {
       h("summary", null, "Detalhes do pedido"),
       h("div", null, facts,
         quote.details && h("p", { style: "font-size:14px;color:var(--ink-soft);white-space:pre-wrap" }, quote.details),
-        owner && quoteFinanceLink(quote))));
+        owner && quoteFinanceLink(quote),
+        h("div", { class: "quote-tools" },
+          h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => printQuote(quote) }, "Imprimir ou salvar em PDF"),
+          !owner && !["fechado", "nao_fechado"].includes(quote.status) && h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => withdrawQuote(quote, () => { quote.status = "nao_fechado"; statusSlot.replaceChildren(statusControl()); onStatus?.(); }) }, "Desistir do pedido")))));
 
-  const chat = h("section", { class: "chat", "aria-label": "Conversa do pedido" }, head, body, compose);
+  const replies = h("div", { class: "chat__replies", role: "group", "aria-label": "Respostas prontas", hidden: true });
+  if (owner) {
+    api.get("/admin/quick-replies").then((list) => {
+      replies.replaceChildren(...list.map((r) => h("button", { class: "chip", type: "button", title: r.text, onclick: () => {
+        text.value = text.value.trim() ? `${text.value.trim()}\n${r.text}` : r.text;
+        text.dispatchEvent(new Event("input"));
+        text.focus();
+      } }, r.title)));
+      replies.hidden = !list.length;
+    }).catch(() => {});
+  }
+  const chat = h("section", { class: "chat", "aria-label": "Conversa do pedido" }, head, body, replies, compose);
   chat.addEventListener("dragover", (e) => {
     if (![...e.dataTransfer.types].includes("Files")) return;
     e.preventDefault();
@@ -2695,6 +2765,7 @@ async function adminSite(main) {
   let s;
   try {
     s = state.site = await api.get("/site");
+    s.quick_replies = await api.get("/admin/quick-replies");
   } catch (err) {
     fill(main, h("div", { class: "empty" }, err.message));
     return;
@@ -2838,6 +2909,17 @@ async function adminSite(main) {
       intro: "As dúvidas que os clientes mais mandam. Aparecem no início do site, antes do convite final.",
       fields: [["question", "Pergunta", 200], ["answer", "Resposta", 1500, "textarea"]],
       addLabel: "Adicionar pergunta", suggestions: SUGGESTED.faq,
+    }),
+
+    listEditor({
+      title: "Respostas prontas (só você vê)", key: "quick_replies",
+      save: async (changes, message) => {
+        state.site.quick_replies = await api.put("/admin/quick-replies", { items: changes.quick_replies });
+        toast(message);
+      },
+      intro: "Frases que você insere na conversa com um clique. Edite o texto depois de inserir, se precisar.",
+      fields: [["title", "Nome do botão (ex.: Data livre)", 40], ["text", "Mensagem", 1000, "textarea"]],
+      addLabel: "Adicionar resposta",
     }),
 
     textForm("Contato", [

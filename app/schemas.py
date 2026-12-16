@@ -166,6 +166,15 @@ class FaqItem(Input):
     answer: str = Field(min_length=1, max_length=1500)
 
 
+class QuickReply(Input):
+    title: str = Field(min_length=2, max_length=40)
+    text: str = Field(min_length=1, max_length=1000)
+
+
+class QuickRepliesIn(Input):
+    items: list[QuickReply] = Field(max_length=20)
+
+
 class Testimonial(Input):
     name: str = Field(min_length=2, max_length=80)
     event: str = Field(default="", max_length=80)
@@ -736,3 +745,7 @@ class ReceiptSaveIn(Input):
     supplier: str = Field(default="", max_length=120)
     invoice: str = Field(default="", max_length=40)
     items: list[ReceiptItemIn] = Field(min_length=1, max_length=200)
+
+
+class BusyDate(BaseModel):
+    busy: bool
