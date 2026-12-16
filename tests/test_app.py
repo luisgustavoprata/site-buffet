@@ -271,3 +271,13 @@ def test_challenge_page_gets_whatsapp_and_cover(client, owner, api):
     info = client.get("/_seguranca/contato").json()
     assert info == {"whatsapp": "https://wa.me/5564981131047", "cover": "/_seguranca/capa"}
     assert client.get("/_seguranca/capa").headers["content-type"].startswith("image/")
+
+
+def test_static_assets_are_cached_and_compressed(client):
+    js = client.get("/static/app.js", headers={"Accept-Encoding": "gzip"})
+    assert js.status_code == 200
+    assert js.headers["Content-Encoding"] == "gzip"
+    assert js.headers["Cache-Control"] == "no-cache"
+    img = client.get("/static/favicon.png")
+    assert img.headers["Cache-Control"] == "public, max-age=86400"
+    assert "Content-Encoding" not in img.headers

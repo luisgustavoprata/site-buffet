@@ -1279,7 +1279,7 @@ async function renderMenu(slot) {
   animateOnScroll(slot);
 }
 
-function eventCard(e, extra = "") {
+function eventCard(e, extra = "", level = "h3") {
   const cover = e.photos[0]?.image_id;
   const meta = [e.event_date && fmtMonth(e.event_date), e.guests && plural(e.guests, "convidado", "convidados")].filter(Boolean).join(" · ");
   return h("a", { class: `card reveal ${extra}`, href: `#/portfolio/${e.id}` },
@@ -1287,7 +1287,7 @@ function eventCard(e, extra = "") {
       cover ? img(cover, e.title) : h("div", { class: "loading" }, icon("photo")),
       h("div", { class: "card__overlay" },
         h("span", { class: "card__type" }, e.event_type),
-        h("h3", { class: "card__title" }, e.title),
+        h(level, { class: "card__title" }, e.title),
         meta && h("p", { class: "card__meta" }, meta)),
       e.photos.length > 1 && h("span", { class: "card__count" }, icon("photo"), e.photos.length),
       (e.likes > 0 || e.comments > 0) && h("span", { class: "card__reactions", "aria-label": `${plural(e.likes, "coração", "corações")}, ${plural(e.comments, "comentário", "comentários")}` },
@@ -1324,7 +1324,7 @@ async function renderPortfolio(query) {
       },
     }, t || "Todos", h("small", null, t ? all.filter((e) => e.event_type === t).length : all.length))));
     const list = all.filter((e) => !current || e.event_type === current);
-    fill(grid, list.length ? list.map((e) => eventCard(e)) : h("div", { class: "empty" }, "Nenhum evento publicado ainda."));
+    fill(grid, list.length ? list.map((e) => eventCard(e, "", "h2")) : h("div", { class: "empty" }, "Nenhum evento publicado ainda."));
     animateOnScroll(grid);
   };
   draw();

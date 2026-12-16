@@ -425,7 +425,7 @@ dialog.modal::backdrop { background: rgba(32, 12, 10, 0.55); }
   .admin-event__actions { grid-column: 1 / -1; }
   .cta { padding: 28px 22px; }
 }
-/* ===================================================================
+/* ============================================================
    Versão refinada: movimento suave, tipografia editorial e galerias.
    =================================================================== */
 
@@ -1255,6 +1255,18 @@ body:has(.push-invite) .wa-float, body:has(dialog[open]) .wa-float { display: no
   .fin-menu__pkg summary { grid-template-columns: 64px minmax(0, 1fr); }
   .fin-menu__pkg summary img { width: 64px; height: 64px; }
 }
+
+/* Alvos de toque de pelo menos 32 px (WCAG 2.2): menu, rodapé e botões pequenos. */
+.nav a { display: inline-flex; align-items: center; min-height: 32px; }
+.footer a { display: inline-flex; align-items: center; min-height: 32px; }
+.footer ul { gap: 0; }
+.footer__bottom a { padding: 8px 0; }
+.btn--sm, .btn--small { min-height: 32px; }
+.link-arrow { min-height: 32px; }
+.account-link { min-height: 32px; }
+
+/* "Apagar" das tabelas da Gestão: área de toque maior e afastada do vizinho. */
+.fin-del.link-btn { min-height: 32px; padding: 0 8px; }
 
 /* Acabamento: toque sem atraso nem faixa azul, títulos sem linha órfã. */
 a, button, summary, [role="button"], label { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }

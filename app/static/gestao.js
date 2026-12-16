@@ -562,10 +562,12 @@ async function finResumo(content) {
   };
   const alerts = list("Itens para repor");
   const upcoming = list("Próximos eventos", "dash-card--w12");
+  const overdue = list("Eventos que já passaram", "dash-card--w12");
+  overdue.el.hidden = true;
   const errorBox = h("p", { class: "dash-error", role: "alert", hidden: true });
   const board = h("div", { class: "dash-board" },
     h("section", { class: "dash-kpis", "aria-label": "Resumo do ano" }, Object.values(K).map((k) => k.el)),
-    h("section", { class: "dash-grid" }, C.mes.el, C.desp.el, C.ev.el, C.prec.el, C.est.el, alerts.el, upcoming.el));
+    h("section", { class: "dash-grid" }, C.mes.el, C.desp.el, C.ev.el, C.prec.el, C.est.el, alerts.el, overdue.el, upcoming.el));
   const yearSel = yearSelect(() => load());
 
   fill(content, h("div", { class: "dash" },
@@ -711,6 +713,14 @@ async function finResumo(content) {
           h("span", { class: `dash-pill${zero ? " dash-pill--zero" : ""}` }, i.status));
       }),
       al.length > 9 ? h("a", { class: "dash-muted", href: "#/painel/gestao/estoque" }, `+ ${al.length - 9} itens na aba Estoque`) : null);
+
+    overdue.el.hidden = !d.overdue.length;
+    overdue.note.textContent = d.overdue.length ? "ainda não marcados como realizados" : "";
+    fill(overdue.body,
+      d.overdue.map((e) => h("div", { class: "dash-alert" },
+        h("span", { class: "dash-alert__name", title: e.client }, `${fmtShort(e.event_date)} · ${e.client}`),
+        h("a", { class: "dash-pill dash-pill--zero", href: "#/painel/gestao/eventos" }, "Marcar como realizado"))),
+      h("p", { class: "dash-muted" }, "Só eventos realizados entram no DRE e no lucro."));
 
     upcoming.note.textContent = d.upcoming.length ? `a partir de ${fmtShort(d.today)}` : "";
     fill(upcoming.body,

@@ -570,6 +570,14 @@ def summary(
             .limit(8)
         )
     )
+    # Evento que já passou mas ainda está "confirmado" não entra no DRE: avisa a dona.
+    overdue = list(
+        db.scalars(
+            select(FinanceEvent)
+            .where(FinanceEvent.event_date < today, FinanceEvent.status == "confirmado")
+            .order_by(FinanceEvent.event_date)
+        )
+    )
     stock = finance.stock_positions(db)
     alerts = [p for p in stock if p["active"] and p["status"] != "OK"]
     by_category: dict[str, float] = {}
@@ -582,6 +590,7 @@ def summary(
         "expenses": [e for e in expenses if abs(e["value"]) > 0.004],
         "events": [e.model_dump(mode="json") for e in _events_out(db, events)],
         "upcoming": [e.model_dump(mode="json") for e in _events_out(db, upcoming)],
+        "overdue": [e.model_dump(mode="json") for e in _events_out(db, overdue)],
         "stock_value": finance.r2(sum(p["value"] for p in stock)),
         "stock_by_category": [
             {"name": k, "value": finance.r2(v)}
