@@ -144,3 +144,22 @@ def test_reading_a_photo_end_to_end(client, owner, gestao):  # noqa: F811
 def test_not_an_image_is_rejected(client, owner):
     r = client.post(f"{G}/cupom/ler", headers=owner, files={"photo": ("a.txt", b"nao sou foto")})
     assert r.status_code in (422, 503)
+
+
+def test_huge_dimensions_are_refused_not_a_server_error(client, owner):
+    import struct
+    import zlib
+
+    def chunk(kind, data):
+        return (
+            struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+        )
+
+    png = b"\x89PNG\r\n\x1a\n" + chunk(
+        b"IHDR", struct.pack(">IIBBBBB", 30000, 30000, 8, 0, 0, 0, 0)
+    )
+    png += chunk(b"IDAT", zlib.compress(b"\x00" * 30001)) + chunk(b"IEND", b"")
+    r = client.post(f"{G}/cupom/ler", headers=owner, files={"photo": ("c.png", png, "image/png")})
+    assert r.status_code in (422, 503), r.text  # 503 se o Tesseract não estiver instalado
+    if r.status_code == 422:
+        assert "grande demais" in r.json()["detail"]

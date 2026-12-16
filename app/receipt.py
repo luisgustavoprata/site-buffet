@@ -59,10 +59,14 @@ def number(text: str) -> float:
 
 def prepare(data: bytes) -> bytes:
     """Imagem em tons de cinza, de bom tamanho e com contraste, para o OCR ler melhor."""
-    with Image.open(io.BytesIO(data)) as im:
-        if im.width * im.height > MAX_PIXELS:
-            raise ValueError("A foto é grande demais. Tire de novo com menos resolução.")
-        im = ImageOps.exif_transpose(im).convert("L")
+    too_big = ValueError("A foto é grande demais. Tire de novo com menos resolução.")
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            if im.width * im.height > MAX_PIXELS:
+                raise too_big
+            im = ImageOps.exif_transpose(im).convert("L")
+    except Image.DecompressionBombError:
+        raise too_big from None
     if im.width < 1400 or im.width > 2400:
         im = im.resize((1800, round(im.height * 1800 / im.width)), Image.LANCZOS)
     im = ImageOps.autocontrast(im, cutoff=2).filter(ImageFilter.UnsharpMask(2, 120, 3))

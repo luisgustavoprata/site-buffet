@@ -383,7 +383,14 @@ function stockOutForm(row, onSaved, preset = {}) {
       ];
     },
     collect: (v, form) => ({ ...numbers(form, v, ["quantity"]), item_id: intOrNull(v.item_id), event_id: v.kind === "evento" ? intOrNull(v.event_id) : null }),
-    save: (p) => (row ? api.put(`${G}/saidas/${row.id}`, p) : api.post(`${G}/saidas`, p)),
+    save: async (p) => {
+      const saved = await (row ? api.put(`${G}/saidas/${row.id}`, p) : api.post(`${G}/saidas`, p));
+      try { // não bloqueia (às vezes a compra ainda não foi lançada), mas avisa
+        const item = (await api.get(`${G}/insumos`)).find((i) => i.id === p.item_id);
+        if (item && item.balance < 0) toast(`Atenção: o saldo de ${item.name} ficou negativo (${qty(item.balance)} ${item.unit}). Falta lançar uma compra?`, "error");
+      } catch { /* o aviso é só um extra */ }
+      return saved;
+    },
     onSaved,
   });
 }
