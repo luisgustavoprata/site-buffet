@@ -6,6 +6,8 @@ em qualquer hospedagem, inclusive no plano gratuito do Render.
 """
 
 import secrets
+import threading
+from contextlib import contextmanager
 from datetime import date, timedelta
 from typing import Annotated
 
@@ -59,6 +61,24 @@ def _lock_user(db: Session, user: User) -> None:
     """Uma requisição por vez por cliente até o commit: rajadas paralelas não furam os limites.
     (No SQLite, que já serializa as gravações, o comando não tem efeito.)"""
     db.execute(select(User.id).where(User.id == user.id).with_for_update())
+
+
+_SQLITE_GATES: dict[int, threading.Lock] = {}
+_GATES_GUARD = threading.Lock()
+
+
+@contextmanager
+def _one_at_a_time(db: Session, user: User):
+    """No SQLite não existe FOR UPDATE: duas requisições do mesmo cliente liam a contagem juntas
+    e passavam do limite. Aqui o trecho "contar e gravar" roda uma por vez por cliente. No
+    PostgreSQL, quem trava é o `_lock_user` (linha do usuário), então não faz nada."""
+    if db.get_bind().dialect.name != "sqlite":
+        yield
+        return
+    with _GATES_GUARD:
+        gate = _SQLITE_GATES.setdefault(user.id, threading.Lock())
+    with gate:
+        yield
 
 
 def _too_many(db: Session, query, limit: int, message: str) -> None:
@@ -137,20 +157,21 @@ def create_quote(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "A data do evento já passou. Confira a data."
         )
-    _lock_user(db, user)
-    _too_many(
-        db,
-        select(func.count(Quote.id)).where(
-            Quote.client_id == user.id, Quote.created_at >= utcnow() - timedelta(days=1)
-        ),
-        QUOTES_PER_DAY,
-        "Você já enviou vários pedidos hoje. Continue a conversa nos pedidos que já abriu.",
-    )
-    quote = Quote(client_id=user.id, **data.model_dump())
-    db.add(quote)
-    db.flush()
-    db.refresh(quote)
-    db.commit()  # o aviso roda numa sessão própria: precisa enxergar o que foi salvo
+    with _one_at_a_time(db, user):
+        _lock_user(db, user)
+        _too_many(
+            db,
+            select(func.count(Quote.id)).where(
+                Quote.client_id == user.id, Quote.created_at >= utcnow() - timedelta(days=1)
+            ),
+            QUOTES_PER_DAY,
+            "Você já enviou vários pedidos hoje. Continue a conversa nos pedidos que já abriu.",
+        )
+        quote = Quote(client_id=user.id, **data.model_dump())
+        db.add(quote)
+        db.flush()
+        db.refresh(quote)
+        db.commit()  # o aviso roda numa sessão própria: precisa enxergar o que foi salvo
     tasks.add_task(run_alert, request.app.state, alert_new_quote, quote.id)
     return QuoteDetail.model_validate(quote)
 
@@ -274,8 +295,9 @@ def send_message(
     tasks: BackgroundTasks,
 ) -> Message:
     quote = _get_quote(db, quote_id, user)
-    message = _post(db, quote, user, body=data.body)
-    db.commit()  # o aviso roda numa sessão própria: precisa enxergar o que foi salvo
+    with _one_at_a_time(db, user):
+        message = _post(db, quote, user, body=data.body)
+        db.commit()  # o aviso roda numa sessão própria: precisa enxergar o que foi salvo
     tasks.add_task(run_alert, request.app.state, alert_message, message.id)
     return message
 

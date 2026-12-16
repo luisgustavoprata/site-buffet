@@ -330,14 +330,13 @@ def dre(db: Session, year: int) -> dict:
     M = range(12)
     L: dict[str, list[float]] = {}
 
-    events = [
-        e
-        for e in db.scalars(
+    events = list(
+        db.scalars(
             select(FinanceEvent).where(
                 FinanceEvent.status == "realizado", extract("year", FinanceEvent.event_date) == year
             )
         )
-    ]
+    )
     L["gross"] = _by_month(((e.event_date, e.guests * e.price_per_guest) for e in events), year)
     L["discounts"] = [-v for v in _by_month(((e.event_date, e.discount) for e in events), year)]
     L["taxes"] = [-L["gross"][i] * settings.tax_rate for i in M]

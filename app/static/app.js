@@ -1738,7 +1738,7 @@ function forgotLink() {
   const text = encodeURIComponent(`Olá! Esqueci a senha da minha conta no site da ${state.site.business_name}.`);
   return h("p", { class: "forgot" },
     wa ? h("a", { href: `${wa}?text=${text}`, target: "_blank", rel: "noopener" }, "Esqueci minha senha")
-      : h("span", { class: "muted" }, "Esqueceu a senha? Fale com a gente pelo telefone do rodapé."));
+      : h("span", { class: "muted" }, "Esqueceu a senha? Chame a gente no WhatsApp ou pelo telefone do rodapé: criamos uma nova para você."));
 }
 
 function renderQuoteForm() {

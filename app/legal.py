@@ -77,12 +77,11 @@ def delete_quotes(db: Session, quotes: list[Quote]) -> None:
     ids = [q.id for q in quotes]
     if not ids:
         return
-    images = [
-        i
-        for i in db.scalars(
+    images = list(
+        db.scalars(
             select(Message.image_id).where(Message.quote_id.in_(ids), Message.image_id.is_not(None))
         )
-    ]
+    )
     for quote in quotes:
         db.delete(quote)  # as mensagens saem junto (cascade)
     db.flush()

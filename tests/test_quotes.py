@@ -261,3 +261,23 @@ def test_photo_over_the_pixel_limit_is_refused(api, client, ana, monkeypatch):
         headers=ana,
     )
     assert big.status_code == 422
+
+
+def test_parallel_requests_cannot_bypass_the_daily_quote_limit(client, ana):
+    """Rajada de pedidos simultâneos: o limite diário vale mesmo sem esperar a resposta anterior."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    body = {
+        "event_type": "Casamento",
+        "event_date": "2030-03-20",
+        "guests": 10,
+        "location": "Salão",
+    }
+
+    def send(_):
+        return client.post("/quotes", json=body, headers=ana).status_code
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        codes = list(pool.map(send, range(12)))
+    assert codes.count(201) == 5, codes
+    assert codes.count(429) == 7, codes

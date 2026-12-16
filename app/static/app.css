@@ -434,11 +434,11 @@ em { font-style: italic; }
 h1 em, h2 em, .hero__title em { font-family: var(--display); font-weight: 400; color: var(--accent); }
 
 /* Entrada dos blocos ao rolar a página */
-.reveal { opacity: 0; transform: translateY(16px); transition: opacity 0.6s cubic-bezier(.23,1,.32,1), transform 0.6s cubic-bezier(.23,1,.32,1); }
-.reveal.is-in { opacity: 1; transform: none; }
-.steps .reveal:nth-child(2), .stats__grid .reveal:nth-child(2), .occasions .reveal:nth-child(2) { transition-delay: 0.12s; }
-.steps .reveal:nth-child(3), .stats__grid .reveal:nth-child(3), .occasions .reveal:nth-child(3) { transition-delay: 0.24s; }
-.stats__grid .reveal:nth-child(4) { transition-delay: 0.36s; }
+.reveal { opacity: 0; transition: opacity 0.3s cubic-bezier(.23,1,.32,1); }
+.reveal.is-in { opacity: 1; }
+.steps .reveal:nth-child(2), .stats__grid .reveal:nth-child(2), .occasions .reveal:nth-child(2) { transition-delay: 0.04s; }
+.steps .reveal:nth-child(3), .stats__grid .reveal:nth-child(3), .occasions .reveal:nth-child(3) { transition-delay: 0.1s; }
+.stats__grid .reveal:nth-child(4) { transition-delay: 0.18s; }
 
 /* Capa */
 .hero { min-height: 100vh; min-height: 100svh; }
@@ -888,7 +888,7 @@ dialog.modal--sheet .tiles { grid-template-columns: repeat(auto-fill, minmax(120
 .dash-chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--d-line-2); font-family: var(--d-mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--d-muted); background: rgba(29, 10, 8, .8); }
 .dash-chip__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--d-gold); box-shadow: 0 0 10px var(--d-gold); }
 .dash-chip--live { color: var(--d-ok); border-color: rgba(127, 214, 164, .45); }
-.dash-chip--live .dash-chip__dot { background: var(--d-ok); box-shadow: 0 0 10px var(--d-ok); animation: dash-pulse 1.6s ease-in-out infinite; }
+.dash-chip--live .dash-chip__dot { background: var(--d-ok); box-shadow: 0 0 10px var(--d-ok); animation: dash-pulse 1.6s ease-in-out 2; }
 .dash-chip--site .dash-chip__dot { background: var(--d-copper); box-shadow: 0 0 10px var(--d-copper); }
 @keyframes dash-pulse { 50% { opacity: .35; transform: scale(.8); } }
 .dash-error { color: var(--d-crit); font-size: 14px; }
@@ -1505,3 +1505,27 @@ dialog.modal.modal--wide { width: min(980px, calc(100vw - 24px)); }
   body:has(.consent) .wa-wrap, body:has(.push-invite) .wa-wrap { display: none; }
 }
 .check input[type="checkbox"] { width: 24px; height: 24px; }
+
+/* Capa: o subtítulo ficava sobre flores claras da foto. Sombra suave e escurecimento do miolo
+   garantem contraste de texto (WCAG AA) sem mudar a foto nem a paleta. */
+.hero__text { text-shadow: 0 1px 12px rgba(30, 8, 6, 0.75), 0 0 2px rgba(30, 8, 6, 0.5); color: #fff; }
+.hero__title { text-shadow: 0 2px 24px rgba(30, 8, 6, 0.45); }
+.hero::after { background: linear-gradient(180deg, rgba(46, 10, 7, 0.55) 0%, rgba(46, 10, 7, 0.42) 45%, rgba(38, 9, 6, 0.85) 100%); }
+
+/* Revisão de telas: textos de apoio com no mínimo 12 px e links de ações com 32 px de altura. */
+.facts small, .bubble time, .comment__badge, .push-tone, .menu__photo figcaption small, .cq__steps li { font-size: 12px; }
+.legal__actions a { display: inline-flex; align-items: center; min-height: 32px; }
+.dash-kpi__lab { font-size: 12px; }
+a.dash-pill { display: inline-flex; align-items: center; min-height: 32px; }
+
+/* Celular: campos com menos de 16 px fazem o iPhone dar zoom ao focar. Só em toque (pointer: coarse). */
+@media (pointer: coarse) {
+  html input:not([type="checkbox"]):not([type="radio"]), html select, html textarea,
+  .input, .thumb input, .fin-table--edit .input, .fin-table--edit select,
+  .fin-menu textarea, .fin-menu__edit textarea { font-size: 16px; }
+}
+
+/* Altura que acompanha a barra de endereço do celular (dvh); o vh acima fica como reserva. */
+.split, .admin { min-height: calc(100dvh - 77px); }
+dialog.modal { max-height: calc(100dvh - 32px); }
+.lightbox__stage { touch-action: pan-y; } /* o arrastar horizontal troca a foto; o vertical continua do navegador */

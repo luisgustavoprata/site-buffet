@@ -51,7 +51,7 @@ function parseNum(value) {
 }
 const numText = (v, digits = 3) => (v === null || v === undefined || v === "" ? "" : Number(v).toLocaleString("pt-BR", { maximumFractionDigits: digits, useGrouping: false }));
 const STATUS_EVENTO = { orcamento: "Orçamento", confirmado: "Confirmado", realizado: "Realizado", cancelado: "Cancelado" };
-const TIPO_SAIDA = { evento: "Evento (CMV)", perda: "Perda/Quebra", consumo: "Consumo interno" };
+const TIPO_SAIDA = { evento: "Evento (custo do evento)", perda: "Perda/Quebra", consumo: "Consumo interno" };
 
 const loadedLibs = {};
 function loadLib({ src, integrity }) {
@@ -583,6 +583,8 @@ async function finResumo(content) {
     Chart.defaults.color = COLORS.muted;
     Chart.defaults.borderColor = COLORS.line;
     Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+    // Dado que a dona lê e confere: sem redesenho animado do zero a cada abertura ou troca de ano.
+    Chart.defaults.animation = false;
     Chart.defaults.plugins.legend.labels.boxWidth = 10;
     Chart.defaults.plugins.legend.labels.boxHeight = 10;
     Chart.defaults.plugins.tooltip.backgroundColor = "rgba(18,6,5,.96)";
@@ -740,7 +742,7 @@ async function finDre(content) {
   const yearSel = yearSelect(() => load());
   fill(content,
     h("div", { class: "fin-bar" },
-      h("p", { class: "muted" }, "Regime de competência: receita na data do evento (só eventos realizados); CMV pelas saídas de estoque, não pelas compras. AV % = sobre a receita líquida do ano."),
+      h("p", { class: "muted" }, "Regime de competência: receita na data do evento (só eventos realizados); CMV (custo dos insumos usados nos eventos) pelas saídas de estoque, não pelas compras. AV % = quanto cada linha pesa na receita líquida do ano. EBITDA = resultado antes de depreciação, juros e imposto de renda."),
       yearSel),
     table);
   async function load() {
