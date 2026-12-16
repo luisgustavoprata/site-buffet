@@ -31,8 +31,9 @@ from app.config import Settings
 from app.database import Base, add_missing_columns, make_engine
 from app.deps import client_ip, get_today
 from app.ipguard import COOKIE, COUNTRY_URLS, VPN_URLS, IpGuard, env_sources, parse_ip
+from app.legal import purge_expired
 from app.models import Image, SiteContent, utcnow
-from app.notifications import run_due
+from app.notifications import remind_stale, run_due
 from app.ratelimit import LoginLimiter
 from app.routers import auth, gestao, menu, portfolio, push, quotes, site
 from app.security import hash_password
@@ -56,13 +57,13 @@ ou como administração (`{owner}` / `{password}`).
 """
 
 # Só o próprio site carrega scripts (mais as bibliotecas da aba Resultados, conferidas por
-# hash); nenhum script escrito dentro da página roda. Fontes do Google, imagens do site.
+# hash); nenhum script escrito dentro da página roda. Fontes e imagens do próprio site.
 CONTENT_SECURITY_POLICY = "; ".join(
     [
         "default-src 'self'",
-        "script-src 'self' https://cdn.jsdelivr.net https://cdn.sheetjs.com",
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-        "font-src 'self' https://fonts.gstatic.com",
+        "script-src 'self' https://cdn.sheetjs.com",
+        "style-src 'self' 'unsafe-inline'",
+        "font-src 'self'",
         "img-src 'self' data:",
         "connect-src 'self'",
         "object-src 'none'",
@@ -82,6 +83,44 @@ DOCS_CONTENT_SECURITY_POLICY = "; ".join(
     ]
 )
 PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+
+
+class BodyLimit:
+    """Recusa corpos acima do teto, pelo Content-Length ou contando os bytes que chegam."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        refuse = JSONResponse(
+            {"detail": "Envio grande demais. Fotos de até 10 MB."}, status_code=413
+        )
+        length = dict(scope["headers"]).get(b"content-length", b"")
+        if length.isdigit() and int(length) > MAX_BODY_BYTES:
+            return await refuse(scope, receive, send)
+        seen, refused = 0, False
+
+        async def counted():
+            nonlocal seen, refused
+            message = await receive()
+            if message["type"] == "http.request" and not refused:
+                seen += len(message.get("body", b""))
+                if seen > MAX_BODY_BYTES:
+                    # Responde já e finge desconexão: um erro aqui viraria 400 no FastAPI.
+                    refused = True
+                    await refuse(scope, receive, send)
+                    return {"type": "http.disconnect"}
+            return message
+
+        async def guarded(message):
+            if not refused:
+                await send(message)
+
+        return await self.app(scope, counted, guarded)
+
+
 MAX_BODY_BYTES = 12 * 1024 * 1024  # fotos de até 10 MB, com folga para o resto do formulário
 
 
@@ -101,7 +140,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             else:
                 remove_demo_accounts(db, settings)
             delete_orphan_images(db)  # o servidor reinicia com frequência no plano gratuito
-        tasks = []
+        tasks = [asyncio.create_task(retention_loop())] if not settings.seed_demo else []
         if settings.push_scheduler:
             tasks.append(asyncio.create_task(push_loop()))
         if settings.ipguard_enabled and settings.ipguard_refresh:
@@ -121,9 +160,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await asyncio.to_thread(app.state.ipguard.refresh, country, vpn)
             await asyncio.sleep(24 * 3600)
 
+    def retention_tick() -> None:
+        with session_factory.begin() as db:
+            purge_expired(db, settings)
+
+    async def retention_loop() -> None:
+        """Aplica os prazos de retenção de dados uma vez por dia."""
+        while True:
+            try:
+                await asyncio.to_thread(retention_tick)
+            except Exception:
+                logging.getLogger(__name__).exception("Falha ao aplicar a retenção de dados")
+            await asyncio.sleep(24 * 3600)
+
     def push_tick() -> None:
         with session_factory.begin() as db:
             run_due(db, settings, utcnow(), app.state.push_sender, random.Random())
+            remind_stale(db, settings, app.state.push_sender, utcnow())
 
     async def push_loop() -> None:
         """Confere a cada minuto se chegou a hora de alguma notificação programada."""
@@ -267,15 +320,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Comprime texto (JS, CSS, JSON) acima de 1 KB; imagens já vêm comprimidas e passam direto.
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
 
-    # Registrado por último, roda primeiro: recusa envios grandes antes de ler o corpo.
-    @app.middleware("http")
-    async def body_limit(request: Request, call_next):
-        length = request.headers.get("content-length", "")
-        if length.isdigit() and int(length) > MAX_BODY_BYTES:
-            return JSONResponse(
-                {"detail": "Envio grande demais. Fotos de até 10 MB."}, status_code=413
-            )
-        return await call_next(request)
+    # Registrado por último, roda primeiro: recusa envios grandes, também os sem Content-Length.
+    app.add_middleware(BodyLimit)
 
     class ChallengeAnswer(BaseModel):
         token: str = Field(max_length=600)
@@ -383,7 +429,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             name = (site.business_name if site else "") or "Buffet"
             text = (site.hero_text or site.tagline) if site else ""
             cover = site.hero_image_id if site else None
-        base = str(request.base_url).rstrip("/")
+        base = settings.public_url or str(request.base_url).rstrip(
+            "/"
+        )  # PUBLIC_URL evita confiar no Host
         if request.headers.get("x-forwarded-proto") == "https":
             base = base.replace("http://", "https://", 1)
         tags = [

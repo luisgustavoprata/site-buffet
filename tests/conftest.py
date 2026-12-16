@@ -71,6 +71,7 @@ class Api:
             "phone": "11987654321",
             "city": "Campinas, SP",
             "password": PASSWORD,
+            "accept_terms": True,
             **extra,
         }
         return self.client.post("/auth/register", json=payload)

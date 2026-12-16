@@ -4,13 +4,14 @@ Substitui a planilha (.ods): a dona lança tudo aqui e o site faz as contas (vej
 Só a administração acessa.
 """
 
+import math
 from datetime import date
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import delete, extract, func, select
 from sqlalchemy.orm import Session
 
-from app import finance
+from app import assistant, finance, purchase_sheet, receipt, services
 from app.deps import OwnerUser, SessionDep, TodayDep
 from app.models import (
     Expense,
@@ -24,6 +25,7 @@ from app.models import (
     StockOut,
 )
 from app.schemas import (
+    AssistantIn,
     ErrorResponse,
     ExpenseCategoryIn,
     ExpenseCategoryOut,
@@ -36,6 +38,8 @@ from app.schemas import (
     FinanceImport,
     PricingIn,
     PricingOut,
+    PurchaseSheetIn,
+    ReceiptSaveIn,
     StockInIn,
     StockInOut,
     StockItemIn,
@@ -438,7 +442,7 @@ def event_from_quote(quote_id: int, db: SessionDep, _owner: OwnerUser) -> Financ
         )
     payload = FinanceEventIn(
         event_date=quote.event_date,
-        client=f"{quote.client.name} ({quote.event_type.lower()})",
+        client=f"{quote.client.name} ({quote.event_type.lower()})"[:120],
         event_type=quote.event_type,
         guests=quote.guests,
         price_per_guest=0,
@@ -726,7 +730,7 @@ def _num(value, label: str, line: int, positive: bool = False) -> float:
         number = float(value)
     except (TypeError, ValueError):
         raise _invalid(f"Número inválido em {label}, linha {line}: “{value}”.") from None
-    if number < 0 or (positive and number <= 0):
+    if not math.isfinite(number) or number < 0 or number > 1e9 or (positive and number <= 0):
         raise _invalid(f"Em {label}, linha {line}: o valor precisa ser maior que zero.")
     return number
 
@@ -849,3 +853,104 @@ def import_data(db: Session, payload: FinanceImport) -> dict:
         "stock_out": len(payload.stock_out),
         "expenses": len(payload.expenses),
     }
+
+
+# ---------- Assistente da dona (modo simples) ----------
+
+
+@router.post(
+    "/assistente", summary="Assistente: responde perguntas sobre eventos, finanças e estoque"
+)
+def ask_assistant(payload: AssistantIn, db: SessionDep, _owner: OwnerUser, today: TodayDep) -> dict:
+    """Só a dona. Reconhece o assunto por palavras-chave (sem serviço externo) e responde com os
+    dados da gestão; estimativas avisam que os valores são aproximados."""
+    return assistant.ask(db, payload.question, today)
+
+
+@router.post(
+    "/assistente/planilha",
+    summary="Lista de compras em planilha (.xlsx), pronta para imprimir em A4",
+)
+def purchase_spreadsheet(
+    payload: PurchaseSheetIn, db: SessionDep, _owner: OwnerUser, today: TodayDep
+) -> Response:
+    data = assistant.plan(db, payload.guests, payload.event_type)
+    if data is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Ainda não há um evento com saída de estoque lançada para servir de base.",
+        )
+    file = purchase_sheet.build(
+        data, services.get_site(db).business_name, today.strftime("%d/%m/%Y")
+    )
+    return Response(
+        file,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="lista-de-compras-{payload.guests}.xlsx"'
+        },
+    )
+
+
+# ---------- Cupom fiscal: ler a foto e gravar a compra depois da conferência ----------
+
+
+@router.post("/cupom/ler", summary="Lê a foto de um cupom fiscal e sugere os itens comprados")
+def read_receipt(db: SessionDep, _owner: OwnerUser, photo: UploadFile) -> dict:
+    """Só sugere: nada é gravado. A foto não é guardada."""
+    data = photo.file.read(8 * 1024 * 1024 + 1)
+    if len(data) > 8 * 1024 * 1024:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "A foto passa de 8 MB.")
+    try:
+        text = receipt.ocr(data)
+        result = receipt.parse(text)
+        if not result["items"]:  # outra leitura de página costuma achar o que a primeira perdeu
+            text2 = receipt.ocr(data, psm=4)
+            again = receipt.parse(text2)
+            if len(again["items"]) > len(result["items"]):
+                text, result = text2, again
+    except receipt.ReceiptUnavailable:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "A leitura de cupom ainda não está disponível neste servidor. Lance a compra à mão.",
+        ) from None
+    except (ValueError, OSError) as err:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            str(err)
+            if isinstance(err, ValueError) and "grande" in str(err)
+            else "Não consegui abrir essa foto.",
+        ) from None
+    receipt.match_items(
+        result["items"], list(db.scalars(select(StockItem).where(StockItem.active)))
+    )
+    return {**result, "text": text}
+
+
+@router.post("/cupom/gravar", status_code=201, summary="Grava as compras de um cupom já conferido")
+def save_receipt(payload: ReceiptSaveIn, db: SessionDep, _owner: OwnerUser) -> dict:
+    created_items = 0
+    total = 0.0
+    for line in payload.items:
+        item_id = line.item_id
+        if item_id is None:
+            new = StockItemIn(name=line.new_name, category=line.new_category, unit=line.new_unit)
+            row = StockItem()
+            _save_item(db, row, new)
+            db.add(row)
+            db.flush()
+            item_id, created_items = row.id, created_items + 1
+        _save_stock_in(
+            db,
+            StockIn(),
+            StockInIn(
+                entry_date=payload.entry_date,
+                item_id=item_id,
+                quantity=line.quantity,
+                unit_cost=line.unit_cost,
+                supplier=payload.supplier,
+                invoice=payload.invoice,
+            ),
+        )
+        total += line.quantity * line.unit_cost
+    return {"compras": len(payload.items), "insumos_novos": created_items, "total": round(total, 2)}

@@ -158,10 +158,21 @@ exemplo num SQLite interno, que volta ao exemplo sempre que o servidor reinicia.
 | `PUSH_PER_DAY` | Notificações por dia para os clientes (padrão 2; `0` desliga) |
 | `PUSH_START_HOUR`, `PUSH_END_HOUR` | Janela de envio, horário de Brasília (padrão 7 e 19) |
 | `PUSH_SUBJECT` | Contato do site para os serviços de push (`mailto:...`) |
+| `PUBLIC_URL` | Endereço público (`https://seudominio.com.br`) usado nas prévias de link; vazio usa o da requisição |
 | `IPGUARD_ENABLED` | `false` desliga a barreira por IP (padrão: ligada) |
 | `IPGUARD_COUNTRY_SOURCES`, `IPGUARD_VPN_SOURCES` | Outras fontes para as listas (URLs ou arquivos, separados por vírgula) |
 | `CLIENT_IP_HEADERS` | De onde ler o IP real (padrão `cf-connecting-ip,true-client-ip`). Fora do Render, ajuste para o seu proxy |
 | `VAPID_PRIVATE_KEY` | Opcional: chave das notificações. Sem ela, o site gera uma e guarda no banco |
+
+| `RETENTION_DECLINED_MONTHS` | Meses até apagar pedidos que não fecharam (padrão 12; 0 desliga) |
+| `RETENTION_CLOSED_MONTHS` | Meses até apagar pedidos fechados (padrão 60; 0 desliga) |
+| `RETENTION_IDLE_ACCOUNT_MONTHS` | Meses até apagar contas que nunca pediram orçamento nem comentaram (padrão 24; 0 desliga) |
+
+**Privacidade (LGPD):** o cadastro exige o aceite dos Termos e da Política (data e versão ficam
+gravadas; mude `TERMS_VERSION` em `app/legal.py` quando os textos mudarem), as novidades por
+notificação são um consentimento à parte, e a conta tem "Baixar meus dados" e "Excluir minha conta".
+Se mudar os prazos acima, atualize também o texto da seção "Por quanto tempo guardamos" em
+`renderPrivacy` (`app/static/app.js`). Licenças de terceiros: `docs/LICENCAS.md`.
 
 **Notificações e o plano gratuito do Render:** o servidor gratuito "dorme" depois de 15 minutos
 sem visitas, e dormindo ele não envia nada (a notificação daquele horário é pulada, nunca
@@ -171,3 +182,14 @@ enviada fora da janela). Para enviar todo dia, use um plano pago ou um monitor q
 ## Licença
 
 MIT
+
+## Leitura de cupom por foto (Gestão)
+
+Botão "Ler cupom" na Gestão: a dona fotografa o cupom, o servidor lê o texto com o Tesseract (OCR em português, instalado no `Dockerfile`, sem serviço externo) e mostra uma tela de conferência para corrigir, remover e acrescentar itens. Só depois de "Confirmar compra" as compras entram no estoque. A foto não é guardada. Sem o Tesseract (ambiente local), o botão avisa que a leitura não está disponível. A leitura erra com foto escura ou torta, por isso a conferência é obrigatória.
+
+## Melhorias de experiência (auditoria de dezembro/2026)
+
+- **Respostas prontas** (só a dona vê): edite em Textos e fotos do site; aparecem como botões na conversa (`/admin/quick-replies`).
+- **Aviso de data ocupada** no pedido de orçamento: só diz "sim" ou "não" (evento confirmado/realizado ou pedido fechado na data), sem expor dados (`GET /quotes/data-ocupada`).
+- **Desistir do pedido** (cliente) e **imprimir/salvar em PDF** o resumo do pedido e da conversa (impressão do navegador, sem biblioteca).
+- **Lembrete automático**: proposta enviada sem resposta há `REMINDER_DAYS` dias (padrão 3, 0 desliga) gera um lembrete por notificação, uma vez por pedido. Só roda com `PUSH_SCHEDULER=true`.

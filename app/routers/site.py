@@ -14,6 +14,8 @@ from app.schemas import (
     BioPhotoOut,
     ErrorResponse,
     ImageOut,
+    QuickRepliesIn,
+    QuickReply,
     SiteOut,
     SiteStats,
     SiteUpdate,
@@ -135,3 +137,21 @@ def read_image(
         media_type=row.content_type,
         headers={"Cache-Control": f"{scope}, max-age=31536000, immutable"},
     )
+
+
+@router.get(
+    "/admin/quick-replies",
+    response_model=list[QuickReply],
+    summary="Respostas prontas da dona (não aparecem no site)",
+)
+def get_quick_replies(db: SessionDep, _owner: OwnerUser) -> list:
+    return get_site(db).quick_replies or []
+
+
+@router.put(
+    "/admin/quick-replies", response_model=list[QuickReply], summary="Salva as respostas prontas"
+)
+def put_quick_replies(data: QuickRepliesIn, db: SessionDep, _owner: OwnerUser) -> list:
+    site = get_site(db)
+    site.quick_replies = [item.model_dump() for item in data.items]
+    return site.quick_replies

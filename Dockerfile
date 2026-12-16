@@ -5,6 +5,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     DATABASE_URL=sqlite:////data/buffet.db
 
 WORKDIR /app
+# Leitura de cupom fiscal por foto (OCR em português, roda aqui mesmo).
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-por \
+    && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home appuser && mkdir /data && chown appuser /data
 
 COPY requirements.txt .

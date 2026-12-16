@@ -1,18 +1,36 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from app import legal
 from app.config import Settings
 from app.deps import CurrentUser, SessionDep, SettingsDep, client_ip
-from app.ipguard import parse_ip
-from app.models import Role, User
-from app.schemas import ErrorResponse, PasswordChange, Token, UserCreate, UserOut, UserUpdate
+from app.ipguard import parse_ip, rate_key
+from app.models import Role, User, utcnow
+from app.schemas import (
+    DeleteAccount,
+    ErrorResponse,
+    PasswordChange,
+    Token,
+    UserCreate,
+    UserOut,
+    UserUpdate,
+)
 from app.security import create_access_token, hash_password, password_stamp, verify_password
 
 router = APIRouter(prefix="/auth", tags=["Conta"])
+
+
+def _ip_key(request: Request) -> str:
+    """No IPv6 conta o bloco /64 (uma pessoa tem milhões de endereços), como a barreira por IP."""
+    ip = client_ip(request)
+    parsed = parse_ip(ip) if ip else None
+    return rate_key(parsed) if parsed else (ip or "-")
+
 
 EMAIL_TAKEN = "Já existe uma conta com este e-mail. Use a opção Entrar."
 
@@ -29,7 +47,7 @@ EMAIL_TAKEN = "Já existe uma conta com este e-mail. Use a opção Entrar."
 )
 def register(data: UserCreate, request: Request, db: SessionDep, settings: SettingsDep) -> User:
     limiter = request.app.state.register_limiter
-    key = f"cadastro|{client_ip(request) or '-'}"
+    key = f"cadastro|{_ip_key(request)}"
     if limiter.retry_after(key) is not None:
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
@@ -44,6 +62,10 @@ def register(data: UserCreate, request: Request, db: SessionDep, settings: Setti
         phone=data.phone,
         city=data.city,
         role=Role.CLIENT,  # a conta da administração nunca nasce por aqui
+        terms_accepted_at=utcnow(),
+        terms_version=legal.TERMS_VERSION,
+        marketing_consent=data.marketing_consent,
+        marketing_consent_at=utcnow() if data.marketing_consent else None,
         password_hash=hash_password(data.password, settings.password_iterations),
     )
     db.add(user)
@@ -73,7 +95,7 @@ def login(
     email = form.username.strip().lower()
     limiter = request.app.state.login_limiter
     ip = client_ip(request)
-    key = f"{ip or '-'}|{email}"
+    key = f"{_ip_key(request)}|{email}"
     wait = limiter.retry_after(key)
     if wait is not None:
         raise HTTPException(
@@ -86,6 +108,10 @@ def login(
     # Sem usuário, compara com um hash qualquer mesmo assim: o tempo de resposta
     # não revela se o e-mail tem conta.
     stored = user.password_hash if user else request.app.state.dummy_hash
+    # A verificação da senha é lenta de propósito: solta a conexão do banco antes, para que
+    # muitos logins ao mesmo tempo não esgotem o pool e derrubem o site com erro 500.
+    db.expunge_all()
+    db.close()
     if not verify_password(form.password, stored) or user is None:
         limiter.register_failure(key)
         guard = getattr(request.app.state, "ipguard", None)
@@ -116,8 +142,34 @@ def update_me(data: UserUpdate, user: CurrentUser) -> User:
     for field, value in data.model_dump(exclude_unset=True).items():
         if value is None and field != "phone":
             continue
+        if field == "marketing_consent":
+            user.marketing_consent_at = utcnow()  # guarda quando a escolha foi feita
         setattr(user, field, value)
     return user
+
+
+@router.get("/me/export", summary="Baixa todos os dados que o site guarda sobre a conta")
+def export_me(user: CurrentUser, db: SessionDep) -> JSONResponse:
+    return JSONResponse(
+        legal.export_user(db, user),
+        headers={"Content-Disposition": 'attachment; filename="meus-dados.json"'},
+    )
+
+
+@router.post(
+    "/me/delete",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Exclui a conta e os dados ligados a ela",
+    responses={401: {"model": ErrorResponse}, 403: {"model": ErrorResponse}},
+)
+def delete_me(data: DeleteAccount, user: CurrentUser, db: SessionDep) -> None:
+    if user.role == Role.OWNER:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "A conta da administração não é excluída por aqui."
+        )
+    if not verify_password(data.password, user.password_hash):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Senha incorreta.")
+    legal.delete_user(db, user)
 
 
 @router.post(

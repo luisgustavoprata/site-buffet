@@ -24,6 +24,11 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 RECORD_SIZE = 4096
 
+
+class PayloadTooLarge(ValueError):
+    pass
+
+
 # Só estes serviços recebem envios: impede que alguém cadastre um endereço qualquer e faça o
 # servidor do buffet mandar requisições para lá.
 PUSH_SERVICE_HOSTS = (
@@ -80,7 +85,7 @@ def encrypt(
     cek = _hkdf(salt, b"Content-Encoding: aes128gcm\x00", 16, ikm)
     nonce = _hkdf(salt, b"Content-Encoding: nonce\x00", 12, ikm)
     if len(plaintext) + 1 + 16 > RECORD_SIZE - 86:
-        raise ValueError("Mensagem grande demais para uma notificação.")
+        raise PayloadTooLarge("Mensagem grande demais para uma notificação.")
     ciphertext = AESGCM(cek).encrypt(nonce, plaintext + b"\x02", None)  # 0x02: último bloco
     header = salt + RECORD_SIZE.to_bytes(4, "big") + bytes([len(as_public)]) + as_public
     return header + ciphertext
@@ -136,11 +141,16 @@ def send(device: Device, payload: dict, vapid: Vapid, ttl: int = 12 * 3600) -> i
     # Avisos da conversa saem com urgência normal; as mensagens programadas, baixa.
     urgency = payload.get("urgency", "low")
     content = {k: v for k, v in payload.items() if k != "urgency"}
-    body = encrypt(
-        json.dumps(content, ensure_ascii=False).encode(),
-        unb64url(device.p256dh),
-        unb64url(device.auth),
-    )
+    try:
+        body = encrypt(
+            json.dumps(content, ensure_ascii=False).encode(),
+            unb64url(device.p256dh),
+            unb64url(device.auth),
+        )
+    except PayloadTooLarge:
+        return 413  # a mensagem é que é grande: o aparelho continua cadastrado
+    except ValueError:
+        return 410  # chave inválida: tratada como desativada, sem derrubar o envio dos outros
     request = urllib.request.Request(
         device.endpoint,
         data=body,

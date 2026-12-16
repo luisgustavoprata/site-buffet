@@ -42,6 +42,14 @@ class Settings:
     push_end_hour: int = 19  # nenhuma notificação a partir deste horário
     push_timezone: str = "America/Sao_Paulo"
     push_scheduler: bool = True  # verificação automática em segundo plano
+    public_url: str = (
+        ""  # endereço público do site (links de compartilhamento); vazio usa o da requisição
+    )
+    # Prazos de retenção, em meses (0 desliga a regra). Veja a política de privacidade.
+    retention_declined_months: int = 12  # pedidos que não fecharam
+    reminder_days: int = 3  # lembra o cliente de uma proposta sem resposta (0 desliga)
+    retention_closed_months: int = 60  # pedidos fechados: o prazo fiscal e do CDC
+    retention_idle_account_months: int = 24  # contas que nunca pediram orçamento nem comentaram
     push_subject: str = "mailto:contato@brunoisegastronomia.com.br"
     vapid_private_key: str = ""  # vazio: o site gera uma e guarda no banco
     # Barreira por IP (VPN, fora do Brasil, excesso de pedidos). Veja app/ipguard.py.
@@ -74,6 +82,11 @@ class Settings:
             push_start_hour=int(env.get("PUSH_START_HOUR") or cls.push_start_hour),
             push_end_hour=int(env.get("PUSH_END_HOUR") or cls.push_end_hour),
             push_scheduler=_bool(env.get("PUSH_SCHEDULER"), True),
+            public_url=(env.get("PUBLIC_URL") or "").rstrip("/"),
+            retention_declined_months=int(env.get("RETENTION_DECLINED_MONTHS") or 12),
+            reminder_days=int(env.get("REMINDER_DAYS") or 3),
+            retention_closed_months=int(env.get("RETENTION_CLOSED_MONTHS") or 60),
+            retention_idle_account_months=int(env.get("RETENTION_IDLE_ACCOUNT_MONTHS") or 24),
             push_subject=env.get("PUSH_SUBJECT") or cls.push_subject,
             vapid_private_key=env.get("VAPID_PRIVATE_KEY") or "",
             ipguard_enabled=_bool(env.get("IPGUARD_ENABLED"), True),
@@ -92,6 +105,9 @@ class Settings:
             raise RuntimeError("PUSH_START_HOUR precisa ser menor que PUSH_END_HOUR.")
         if settings.environment == "production" and settings.secret_key == DEV_SECRET_KEY:
             raise RuntimeError("Defina SECRET_KEY em produção.")
+        if settings.seed_demo and not settings.database_url.startswith("sqlite"):
+            # A demonstração tem uma administração com senha pública: nunca no banco de verdade.
+            raise RuntimeError("SEED_DEMO só pode ser usado com SQLite (a demonstração).")
         if settings.owner_password and len(settings.owner_password) < 8:
             raise RuntimeError("OWNER_PASSWORD precisa ter pelo menos 8 caracteres.")
         return settings

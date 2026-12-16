@@ -19,6 +19,7 @@ const GESTAO_TABS = [
   ["despesas", "Despesas"],
   ["precificacao", "Precificação"],
   ["cardapio", "Cardápio"],
+  ["assistente", "Assistente"],
   ["config", "Configurações"],
 ];
 const GESTAO_LIBS = {
@@ -27,7 +28,7 @@ const GESTAO_LIBS = {
     integrity: "sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT",
   },
   chart: {
-    src: "https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js",
+    src: "/static/vendor/chart.umd.js",
     integrity: "sha384-dug+JxfBvklEQdJ4AYuBBAIScUz0bVN73xpy273gcAwHjb3qI0fXmuYNaNfdyYJG",
   },
 };
@@ -205,6 +206,163 @@ function stockInForm(row, onSaved) {
   });
 }
 
+/* ---------- Cupom fiscal: foto, conferência e gravação ---------- */
+
+const NEW_ITEM = "novo";
+
+function receiptModal(onSaved) {
+  openModal("Ler cupom de compra", (close) => {
+    const body = h("div", { class: "rcp" });
+    const show = (...kids) => fill(body, ...kids);
+    const picker = h("input", { type: "file", accept: "image/*", capture: "environment", class: "rcp__file", id: "rcp-file", "aria-label": "Foto do cupom" });
+    const preview = h("img", { class: "rcp__preview", alt: "Pré-visualização do cupom", hidden: true });
+    const error = h("p", { class: "form__error", role: "alert", tabindex: "-1" });
+    const go = h("button", { class: "btn btn--primary", type: "button", disabled: true }, "Ler cupom");
+    picker.addEventListener("change", () => {
+      const file = picker.files[0];
+      go.disabled = !file;
+      preview.hidden = !file;
+      if (file) {
+        const reader = new FileReader(); // data: (a política de segurança do site não aceita blob:)
+        reader.onload = () => (preview.src = reader.result);
+        reader.readAsDataURL(file);
+      }
+    });
+    go.addEventListener("click", async () => {
+      const data = new FormData();
+      data.append("photo", picker.files[0]);
+      go.disabled = true;
+      go.textContent = "Lendo o cupom…";
+      error.textContent = "";
+      try {
+        review(await api.request("POST", `${G}/cupom/ler`, { body: data }));
+      } catch (err) {
+        error.textContent = `${err.message} Você também pode lançar a compra à mão.`;
+        go.disabled = false;
+        go.textContent = "Ler cupom";
+      }
+    });
+    show(
+      h("p", { class: "field__hint" }, "Tire uma foto do cupom, com boa luz e o papel esticado. Nada é gravado antes de você conferir."),
+      h("label", { class: "btn btn--ghost", for: "rcp-file" }, "Tirar foto ou escolher imagem"), picker, preview, error,
+      h("div", { class: "form__actions" }, h("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Cancelar"), go));
+
+    function review(found) {
+      const rows = h("tbody");
+      const sum = h("b");
+      const warn = h("p", { class: "rcp__warn", role: "status" });
+      const date = field({ label: "Data da compra", name: "entry_date", type: "date", required: true, value: found.date || todayISO() });
+      const supplier = field({ label: "Fornecedor", name: "supplier", value: found.supplier || "", maxlength: 120 });
+      const invoice = field({ label: "Nº da nota", name: "invoice", value: found.invoice || "", maxlength: 40 });
+      const lines = [];
+      const money = (v) => (Number.isFinite(v) ? BRL.format(v) : "–");
+      const itemOptions = () => [
+        h("option", { value: "" }, "Escolha…"),
+        h("option", { value: NEW_ITEM }, "➕ Novo insumo"),
+        ...gdata.items.filter((i) => i.active).map((i) => h("option", { value: i.id }, `${i.name} (${i.unit})`)),
+      ];
+      const input = (value, label, cls = "") => h("input", { class: `input ${cls}`.trim(), value, inputmode: "decimal", autocomplete: "off", "aria-label": label });
+
+      function refresh() {
+        const total = lines.reduce((t, l) => t + (parseNum(l.qty.value) || 0) * (parseNum(l.price.value) || 0), 0);
+        sum.textContent = BRL.format(total);
+        const printed = found.total;
+        warn.textContent = printed && Math.abs(total - printed) > 0.05
+          ? `A soma (${BRL.format(total)}) é diferente do total do cupom (${BRL.format(printed)}). Confira os valores ou acrescente o que faltou.`
+          : "";
+      }
+      function addLine(it = {}) {
+        const select = h("select", { class: "input", "aria-label": "Insumo" }, itemOptions());
+        select.value = it.item_id ? String(it.item_id) : it.name ? NEW_ITEM : "";
+        const name = h("input", { class: "input", value: it.name || "", placeholder: "Nome do novo insumo", maxlength: 120, "aria-label": "Nome do novo insumo" });
+        const cat = h("select", { class: "input", "aria-label": "Categoria do novo insumo" }, gdata.config.item_categories.map((c) => h("option", { value: c }, c)));
+        const unit = h("input", { class: "input rcp__unit", value: it.unit || "un", maxlength: 20, "aria-label": "Unidade" });
+        const qtyIn = input(numText(it.qty ?? 1), "Quantidade", "num");
+        const price = input(numText(it.unit_price, 4), "Valor unitário (ou por kg)", "num");
+        const total = input(numText(it.total, 2), "Total da linha", "num");
+        const newBox = h("div", { class: "rcp__new" }, name, cat);
+        const line = { select, name, cat, unit, qty: qtyIn, price, total, tr: null, flag: !!it.warn };
+        const sync = () => {
+          newBox.hidden = select.value !== NEW_ITEM;
+          const item = gdata.items.find((i) => String(i.id) === select.value);
+          if (item) unit.value = item.unit;
+          unit.disabled = select.value !== NEW_ITEM && !!item;
+        };
+        const recalc = () => {
+          const t = (parseNum(qtyIn.value) || 0) * (parseNum(price.value) || 0);
+          total.value = numText(Math.round(t * 100) / 100, 2);
+          line.tr.classList.remove("is-warn");
+          refresh();
+        };
+        qtyIn.addEventListener("input", recalc);
+        price.addEventListener("input", recalc);
+        total.addEventListener("input", () => {
+          const q = parseNum(qtyIn.value), t = parseNum(total.value);
+          if (q && Number.isFinite(t)) price.value = numText(Math.round((t / q) * 10000) / 10000, 4);
+          line.tr.classList.remove("is-warn");
+          refresh();
+        });
+        select.addEventListener("change", sync);
+        line.tr = h("tr", { class: it.warn ? "is-warn" : "" },
+          h("td", { "data-label": "Insumo" }, select, newBox),
+          h("td", { "data-label": "Qtd" }, qtyIn, unit),
+          h("td", { "data-label": "Valor unit." }, price),
+          h("td", { "data-label": "Total" }, total),
+          h("td", null, h("button", { class: "btn btn--ghost btn--small", type: "button", "aria-label": "Remover linha", onclick: () => { lines.splice(lines.indexOf(line), 1); line.tr.remove(); refresh(); } }, "Remover")));
+        lines.push(line);
+        rows.append(line.tr);
+        sync();
+      }
+      (found.items.length ? found.items : [{}]).forEach(addLine);
+      refresh();
+
+      const save = h("button", { class: "btn btn--primary", type: "button" }, "Confirmar compra");
+      const err = h("p", { class: "form__error", role: "alert", tabindex: "-1" });
+      save.addEventListener("click", async () => {
+        const items = [];
+        for (const [n, l] of lines.entries()) {
+          const q = parseNum(l.qty.value), p = parseNum(l.price.value);
+          const label = `Linha ${n + 1}`;
+          if (!l.select.value) { err.textContent = `${label}: escolha o insumo.`; return; }
+          if (!(q > 0) || !Number.isFinite(p) || p < 0) { err.textContent = `${label}: confira quantidade e valor (use números, ex.: 12,5).`; return; }
+          const row = { quantity: q, unit_cost: p };
+          if (l.select.value === NEW_ITEM) {
+            if (!l.name.value.trim()) { err.textContent = `${label}: dê um nome ao novo insumo.`; return; }
+            Object.assign(row, { new_name: l.name.value.trim(), new_category: l.cat.value, new_unit: l.unit.value.trim() || "un" });
+          } else row.item_id = Number(l.select.value);
+          items.push(row);
+        }
+        if (!items.length) { err.textContent = "Acrescente pelo menos um item."; return; }
+        save.disabled = true;
+        try {
+          const done = await api.post(`${G}/cupom/gravar`, {
+            entry_date: date.querySelector("input").value, supplier: supplier.querySelector("input").value.trim(),
+            invoice: invoice.querySelector("input").value.trim(), items,
+          });
+          close();
+          toast(`${done.compras} compra(s) lançada(s): ${BRL.format(done.total)}.`);
+          await loadBasics();
+          onSaved?.();
+        } catch (e) {
+          err.textContent = e.message;
+          save.disabled = false;
+        }
+      });
+      show(
+        h("p", { class: "field__hint" }, found.items.length
+          ? "Confira o que foi lido. Linhas em destaque podem ter números errados. Corrija, remova ou acrescente itens antes de confirmar."
+          : "Não consegui achar itens nessa foto. Acrescente-os abaixo ou tente outra foto."),
+        h("div", { class: "form__row" }, date, supplier), invoice,
+        h("div", { class: "table-wrap" }, h("table", { class: "table rcp__table" },
+          h("thead", null, h("tr", null, ["Insumo", "Quantidade", "Valor unit. (R$)", "Total (R$)", ""].map((t) => h("th", { scope: "col" }, t)))), rows)),
+        h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => { addLine(); lines.at(-1).select.focus(); } }, "+ Acrescentar item"),
+        h("p", { class: "rcp__sum" }, "Total da compra: ", sum), warn, err,
+        h("div", { class: "form__actions" }, h("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Cancelar"), save));
+    }
+    return body;
+  }, { className: "modal--wide" });
+}
+
 function stockOutForm(row, onSaved, preset = {}) {
   formModal(row ? "Editar saída" : "Nova saída", {
     fields: () => {
@@ -225,7 +383,14 @@ function stockOutForm(row, onSaved, preset = {}) {
       ];
     },
     collect: (v, form) => ({ ...numbers(form, v, ["quantity"]), item_id: intOrNull(v.item_id), event_id: v.kind === "evento" ? intOrNull(v.event_id) : null }),
-    save: (p) => (row ? api.put(`${G}/saidas/${row.id}`, p) : api.post(`${G}/saidas`, p)),
+    save: async (p) => {
+      const saved = await (row ? api.put(`${G}/saidas/${row.id}`, p) : api.post(`${G}/saidas`, p));
+      try { // não bloqueia (às vezes a compra ainda não foi lançada), mas avisa
+        const item = (await api.get(`${G}/insumos`)).find((i) => i.id === p.item_id);
+        if (item && item.balance < 0) toast(`Atenção: o saldo de ${item.name} ficou negativo (${qty(item.balance)} ${item.unit}). Falta lançar uma compra?`, "error");
+      } catch { /* o aviso é só um extra */ }
+      return saved;
+    },
     onSaved,
   });
 }
@@ -324,9 +489,10 @@ async function adminGestao(main, sub = "resumo") {
   const quick = (label, fn) => h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: fn }, `+ ${label}`);
   fill(main,
     h("div", { class: "admin__head" },
-      h("div", null, h("p", { class: "eyebrow" }, "Painel"), h("h1", null, "Gestão")),
+      h("div", null, h("h1", null, "Gestão")),
       h("div", { class: "fin-quick", role: "group", "aria-label": "Lançamentos rápidos" },
         quick("Compra", () => stockInForm(null, reload)),
+        h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => receiptModal(reload) }, "📷 Ler cupom"),
         quick("Saída", () => stockOutForm(null, reload)),
         quick("Despesa", () => expenseForm(null, reload)),
         quick("Evento", () => eventForm(null, reload)))),
@@ -340,7 +506,7 @@ async function adminGestao(main, sub = "resumo") {
     return;
   }
   const views = { resumo: finResumo, dre: finDre, eventos: finEventos, estoque: finEstoque, compras: finCompras,
-    saidas: finSaidas, despesas: finDespesas, precificacao: finPrecificacao, cardapio: finCardapio, config: finConfig };
+    saidas: finSaidas, despesas: finDespesas, precificacao: finPrecificacao, cardapio: finCardapio, assistente: finAssistente, config: finConfig };
   await views[sub](content, reload);
 }
 
@@ -348,7 +514,7 @@ async function adminGestao(main, sub = "resumo") {
 
 async function finResumo(content) {
   const COLORS = { line: "rgba(214,150,108,.14)", muted: "#c4a493", copper: "#d9925f", wine: "#b8261b", wineLight: "#e0604a", cream: "#fbf3ea", ok: "#7fd6a4", panel: "#1d0a08" };
-  const PAL = ["#d9925f", "#b8261b", "#f2c48d", "#fbf3ea", "#e0604a", "#8c3a2b", "#c9a27e", "#ff9f7a", "#7fd6a4", "#a8746b", "#e8d5c4", "#d4483a", "#6e4b3e"];
+  const PAL = ["#d9925f", "#b8261b", "#f2c48d", "#8fb8c9", "#e0604a", "#8c3a2b", "#c9a27e", "#ff9f7a", "#7fd6a4", "#a8746b", "#e8d5c4", "#d4483a", "#6e4b3e"];
   const alpha = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
 
   const kpi = (label, accent) => {
@@ -363,6 +529,17 @@ async function finResumo(content) {
     ticket: kpi("Ticket por convidado", "#f2c48d"),
     estoque: kpi("Valor em estoque", COLORS.copper),
     preco: kpi("Preço sugerido / pessoa", COLORS.wineLight),
+  };
+  // Centraliza o texto do anel na área do gráfico (a legenda não desloca mais o texto).
+  const centerPlugin = {
+    id: "centerLabel",
+    afterLayout(chart) {
+      const a = chart.chartArea, box = chart.canvas.parentElement;
+      box.style.setProperty("--cx", `${(a.left + a.right) / 2}px`);
+      box.style.setProperty("--cy", `${(a.top + a.bottom) / 2}px`);
+      const arc = chart.getDatasetMeta(0).data[0];
+      if (arc) box.style.setProperty("--hole", `${arc.innerRadius * 2}px`);
+    },
   };
   const card = (title, wide, label, center) => {
     const note = h("small", null, "");
@@ -472,7 +649,8 @@ async function finResumo(content) {
     draw("desp", {
       type: "doughnut",
       data: { labels: dg.map((x) => x.name), datasets: [{ data: dg.map((x) => x.value), backgroundColor: dg.map((_, i) => PAL[i % PAL.length]), borderColor: COLORS.panel, borderWidth: 2, hoverOffset: 6 }] },
-      options: { maintainAspectRatio: false, cutout: "68%", plugins: { legend: { position: "bottom" }, tooltip: { callbacks: { label: (c) => ` ${c.label}: ${BRL0.format(c.parsed)} (${pct(c.parsed / (totalDesp || 1))})` } } } },
+      options: { maintainAspectRatio: false, cutout: "70%", plugins: { legend: { position: "bottom" }, tooltip: { callbacks: { label: (c) => ` ${c.label}: ${BRL0.format(c.parsed)} (${pct(c.parsed / (totalDesp || 1))})` } } } },
+      plugins: [centerPlugin],
     });
 
     const ev = d.events;
@@ -498,7 +676,7 @@ async function finResumo(content) {
       const g = sim.guests || 1;
       const comp = [...r.breakdown.map((b) => ({ name: b.label.replace(" (insumos)", "").replace(" e custos diretos", "").replace("Rateio de custos fixos", "Custos fixos").replace(" e limpeza", ""), value: b.per_guest })),
         { name: "Impostos", value: r.taxes / g }, { name: "Lucro", value: r.profit / g }].filter((x) => x.value > 0);
-      const compColor = { Comida: "#d9925f", Bebidas: "#b8261b", "Descartáveis": "#f2c48d", "Mão de obra": "#fbf3ea", "Custos fixos": "#e0604a", Impostos: "#8a6f66", Lucro: COLORS.ok };
+      const compColor = { Comida: "#d9925f", Bebidas: "#b8261b", "Descartáveis": "#f2c48d", "Mão de obra": "#8fb8c9", "Custos fixos": "#e0604a", Impostos: "#a79a92", Lucro: COLORS.ok };
       K.preco.val.textContent = BRL.format(r.suggested_per_guest);
       K.preco.sub.textContent = `${INT.format(sim.guests)} convidados · lucro ${BRL0.format(r.charged.profit)}`;
       C.prec.centerVal.textContent = BRL.format(r.suggested_per_guest);
@@ -507,6 +685,7 @@ async function finResumo(content) {
         type: "doughnut",
         data: { labels: comp.map((x) => x.name), datasets: [{ data: comp.map((x) => x.value), backgroundColor: comp.map((x) => compColor[x.name] || "#a8746b"), borderColor: COLORS.panel, borderWidth: 2, hoverOffset: 6 }] },
         options: { maintainAspectRatio: false, cutout: "66%", plugins: { legend: { position: "right" }, tooltip: { callbacks: { label: (c) => ` ${c.label}: ${BRL.format(c.parsed)} (${pct(c.parsed / (r.suggested_per_guest || 1))})` } } } },
+        plugins: [centerPlugin],
       });
     } else {
       K.preco.sub.textContent = "crie uma simulação em Precificação";
@@ -557,7 +736,7 @@ async function finResumo(content) {
 /* ---------- DRE ---------- */
 
 async function finDre(content) {
-  const table = h("div", { class: "table-wrap fin-dre" }, loading());
+  const table = h("div", { class: "table-wrap fin-dre", tabindex: "0", role: "region", "aria-label": "Tabela (role para ver mais colunas)" }, loading());
   const yearSel = yearSelect(() => load());
   fill(content,
     h("div", { class: "fin-bar" },
@@ -597,7 +776,7 @@ async function finEventos(content, reload) {
     h("div", { class: "fin-bar" },
       h("p", { class: "muted" }, "Mude a situação para “Realizado” para a receita entrar no DRE. O CMV vem das saídas de estoque ligadas ao evento."),
       h("div", { class: "fin-filters" }, statusSel, yearSel, h("button", { class: "btn btn--primary btn--small", type: "button", onclick: () => eventForm(null, reload) }, "Novo evento"))),
-    h("div", { class: "table-wrap" }, h("table", { class: "fin-table" },
+    h("div", { class: "table-wrap", tabindex: "0", role: "region", "aria-label": "Tabela (role para ver mais colunas)" }, h("table", { class: "fin-table" },
       h("thead", null, h("tr", null, ["Código", "Data", "Cliente", "Conv.", "Valor/pessoa", "Receita líquida", "Insumos (CMV)", "Custos diretos", "Margem s/ insumos", "Situação", ""].map((t) => h("th", null, t)))),
       tbody)));
   function paint() {
@@ -636,7 +815,7 @@ async function finEstoque(content, reload) {
         h("label", { class: "fin-check" }, h("input", { type: "checkbox", onchange: (e) => { filter.only = e.target.checked; paint(); } }), " Só para repor"),
         h("label", { class: "fin-check" }, h("input", { type: "checkbox", onchange: (e) => { filter.inactive = e.target.checked; paint(); } }), " Mostrar fora de uso"),
         h("button", { class: "btn btn--primary btn--small", type: "button", onclick: () => itemForm(null, reload) }, "Novo insumo"))),
-    h("div", { class: "table-wrap" }, h("table", { class: "fin-table" },
+    h("div", { class: "table-wrap", tabindex: "0", role: "region", "aria-label": "Tabela (role para ver mais colunas)" }, h("table", { class: "fin-table" },
       h("thead", null, h("tr", null, ["Código", "Insumo", "Unid.", "Mínimo", "Saldo", "Custo médio", "Valor", "Situação", "Comprar", ""].map((t) => h("th", null, t)))),
       tbody)));
   total.textContent = BRL.format(gdata.items.reduce((s, i) => s + i.value, 0));
@@ -679,7 +858,7 @@ function ledger(content, { intro, columns, path, row, empty, addLabel, onAdd, ex
       h("p", { class: "muted" }, intro, " Total no período: ", total, "."),
       h("div", { class: "fin-filters" }, extraFilter?.(() => load()), monthSelect(null, (m) => { state.month = m; load(); }), yearSel,
         h("button", { class: "btn btn--primary btn--small", type: "button", onclick: onAdd }, addLabel))),
-    h("div", { class: "table-wrap" }, h("table", { class: "fin-table" },
+    h("div", { class: "table-wrap", tabindex: "0", role: "region", "aria-label": "Tabela (role para ver mais colunas)" }, h("table", { class: "fin-table" },
       h("thead", null, h("tr", null, columns.map((t) => h("th", null, t)))), tbody)));
   async function load() {
     fill(tbody, h("tr", null, h("td", { colspan: columns.length }, loading())));
@@ -825,7 +1004,7 @@ async function finPrecificacao(content) {
           input("Valor cobrado por pessoa (opcional)", numText(sim.charged_per_guest, 2), (v) => { const n = parseNum(v); sim.charged_per_guest = n === null || Number.isNaN(n) ? null : n; }, { inputmode: "decimal", placeholder: "arredonda o sugerido" })),
         err,
         h("h3", { class: "fin-h3" }, "Cardápio: consumo por convidado"),
-        h("div", { class: "table-wrap" }, h("table", { class: "fin-table fin-table--edit" },
+        h("div", { class: "table-wrap", tabindex: "0", role: "region", "aria-label": "Tabela (role para ver mais colunas)" }, h("table", { class: "fin-table fin-table--edit" },
           h("thead", null, h("tr", null, ["Tipo", "Insumo", "Por convidado", "Quantidade total", "Custo", "Falta comprar", ""].map((t) => h("th", null, t)))), itemsBody)),
         h("div", { class: "form__actions fin-actions-row" },
           h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => { sim.items.push({ item_id: null, kind: "Comida", per_guest: 0 }); paintItems(); } }, "+ Item do cardápio"),
@@ -864,7 +1043,7 @@ async function finPrecificacao(content) {
           h("div", null, h("span", null, "Preço sugerido por pessoa"), h("strong", null, BRL.format(r.suggested_per_guest)), h("small", null, `${BRL.format(r.suggested_price)} no total`)),
           h("div", null, h("span", null, "Custo por pessoa"), h("strong", null, BRL.format(r.cost_per_guest)), h("small", null, `${BRL.format(r.cost_total)} no total`)),
           h("div", null, h("span", null, "Falta comprar"), h("strong", null, BRL.format(r.to_buy)), h("small", null, "pelo estoque atual"))),
-        h("div", { class: "table-wrap" }, h("table", { class: "fin-table" },
+        h("div", { class: "table-wrap", tabindex: "0", role: "region", "aria-label": "Tabela (role para ver mais colunas)" }, h("table", { class: "fin-table" },
           h("thead", null, h("tr", null, ["Custos e preço", "Total", "Por convidado", "% do preço"].map((t) => h("th", null, t)))),
           h("tbody", null,
             r.breakdown.map((b) => row(b.label, b.total, b.per_guest, b.share)),
@@ -872,7 +1051,7 @@ async function finPrecificacao(content) {
             row(`Impostos (${pct(r.tax_rate)})`, r.taxes, r.taxes / sim.guests, r.suggested_price ? r.taxes / r.suggested_price : 0),
             row("Lucro estimado", r.profit, r.profit / sim.guests, sim.profit_margin),
             row("Preço sugerido", r.suggested_price, r.suggested_per_guest, 1, true)))),
-        h("div", { class: "table-wrap" }, h("table", { class: "fin-table" },
+        h("div", { class: "table-wrap", tabindex: "0", role: "region", "aria-label": "Tabela (role para ver mais colunas)" }, h("table", { class: "fin-table" },
           h("thead", null, h("tr", null, h("th", { colspan: 2 }, `Simulação com ${BRL.format(c.per_guest)} por pessoa`))),
           h("tbody", null,
             h("tr", null, h("th", { scope: "row" }, "Receita prevista"), h("td", { class: "num" }, BRL.format(c.revenue))),
@@ -1180,7 +1359,7 @@ async function finConfig(content, reload) {
     h("div", { class: "box" },
       h("div", { class: "box__head" }, h("h2", null, "Categorias de despesa")),
       h("p", { class: "muted" }, "O grupo define em que linha do DRE a despesa cai. As alterações são salvas na hora."),
-      h("div", { class: "table-wrap" }, h("table", { class: "fin-table fin-table--edit" },
+      h("div", { class: "table-wrap", tabindex: "0", role: "region", "aria-label": "Tabela (role para ver mais colunas)" }, h("table", { class: "fin-table fin-table--edit" },
         h("thead", null, h("tr", null, h("th", null, "Categoria"), h("th", null, "Grupo no DRE"), h("th", null, ""))),
         catBody,
         h("tfoot", null, h("tr", null, h("td", null, newName), h("td", null, newGroup),
@@ -1340,4 +1519,64 @@ function quoteFinanceLink(quote) {
     } }, "Criar evento na gestão"));
   api.get(`${G}/eventos/do-orcamento/${quote.id}`).then(paint).catch(() => slot.remove());
   return slot;
+}
+
+/* ---------- Assistente (modo simples): pergunta em português, resposta com os dados da gestão ---------- */
+
+const ASSISTANT_CHAT = []; // fica na memória enquanto a página está aberta
+
+/** A planilha (A4, com logo) é gerada no servidor; aqui só baixamos o arquivo. */
+async function downloadPurchaseXlsx(p) {
+  const response = await fetch(`${G}/assistente/planilha`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${api.token}` },
+    body: JSON.stringify({ guests: p.guests, event_type: p.reference.type }),
+  });
+  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || "Não foi possível gerar a planilha.");
+  const url = URL.createObjectURL(await response.blob());
+  const a = h("a", { href: url, download: `lista-de-compras-${p.guests}.xlsx` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+async function finAssistente(content) {
+  const log = h("div", { class: "asst__log", role: "log", "aria-live": "polite" });
+  const input = h("input", { class: "input", type: "text", maxlength: 300, placeholder: "Pergunte sobre eventos, finanças, estoque ou compras…", "aria-label": "Sua pergunta", autocomplete: "off" });
+  const send = h("button", { class: "btn btn--primary", type: "submit" }, "Perguntar");
+  const bubble = (who, ...kids) => { const el = h("div", { class: `asst__msg asst__msg--${who}` }, ...kids); log.append(el); el.scrollIntoView({ block: "nearest" }); return el; };
+  const chips = (list) => h("div", { class: "asst__chips" }, list.map((q) => h("button", { class: "chip", type: "button", onclick: () => ask(q) }, q)));
+  function render(r) {
+    const kids = [h("p", {}, r.answer)];
+    if (r.rows?.length) kids.push(h("div", { class: "asst__table" }, h("table", { class: "table" },
+      h("thead", {}, h("tr", {}, r.columns.map((c) => h("th", {}, c)))),
+      h("tbody", {}, r.rows.map((row) => h("tr", {}, row.map((c) => h("td", {}, String(c)))))))));
+    if (r.note) kids.push(h("p", { class: "asst__note" }, r.note));
+    if (r.purchase?.items?.length) kids.push(h("button", { class: "btn btn--primary", type: "button", onclick: () => downloadPurchaseXlsx(r.purchase).catch((e) => toast(e.message)) }, "Baixar planilha de compras (A4, .xlsx)"));
+    if (r.suggestions?.length) kids.push(chips(r.suggestions));
+    bubble("bot", ...kids);
+  }
+  async function ask(question) {
+    question = question.trim();
+    if (!question) return;
+    input.value = "";
+    bubble("me", question);
+    send.disabled = true;
+    try {
+      const r = await api.post(`${G}/assistente`, { question });
+      ASSISTANT_CHAT.push([question, r]);
+      render(r);
+    } catch (err) {
+      bubble("bot", h("p", { class: "form__error" }, err.message));
+    } finally { send.disabled = false; input.focus(); }
+  }
+  if (ASSISTANT_CHAT.length) ASSISTANT_CHAT.forEach(([q, r]) => { bubble("me", q); render(r); });
+  else bubble("bot", h("p", {}, "Olá, Gracielle. Pergunte sobre eventos por dia, semana, mês ou ano, finanças, estoque, pedidos de orçamento, estimativa de custo por número de convidados ou lista de compras."),
+    chips(["Quais eventos temos esta semana?", "Quanto faturei este mês?", "O que está com estoque baixo?", "Lista de compras para 120 convidados", "Quanto custa um evento para 150 convidados?", "Qual o próximo evento?", "Quais clientes estão esperando resposta?", "Quanto gastei por categoria este mês?", "Qual foi o evento mais lucrativo do ano?", "Quais foram as perdas do mês passado?"]));
+  fill(content, h("section", { class: "dash-card asst" },
+    h("h2", {}, "Assistente"),
+    h("p", { class: "field__hint" }, "Modo simples: entende perguntas comuns e responde com os dados da gestão. Valores de estimativa e de compras são aproximados, porque o preço dos insumos muda com frequência."),
+    log,
+    h("form", { class: "asst__form", onsubmit: (e) => { e.preventDefault(); ask(input.value); } }, input, send)));
 }

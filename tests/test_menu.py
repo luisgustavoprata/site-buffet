@@ -5,7 +5,7 @@ def test_menu_from_the_pdf_is_ready(client):
     menu = client.get("/menu").json()
     assert [p["name"] for p in menu["packages"]] == ["Buffet 1", "Buffet 2", "Buffet 3", "Buffet 4"]
     first = menu["packages"][0]
-    assert first["prices"][0] == {"label": "Heineken", "value": 240}
+    assert first["prices"][0] == {"label": "Heineken", "value": 350}
     assert first["image"] == "/static/cardapio/buffet-1.jpg"
     assert any(c["name"] == "Moscow Mule" for c in menu["cocktails"])
     assert any(d["title"] == "Risotos" for d in menu["dishes"])

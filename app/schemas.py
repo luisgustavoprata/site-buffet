@@ -11,6 +11,7 @@ from pydantic import (
     Field,
     PlainSerializer,
     field_validator,
+    model_validator,
 )
 
 from app.models import QuoteStatus, Role
@@ -98,12 +99,29 @@ class UserCreate(Input):
     phone: Annotated[str, AfterValidator(_phone), AfterValidator(_required)]
     city: str = Field(min_length=2, max_length=80)
     password: str = Field(min_length=8, max_length=128)
+    # Aceite obrigatório dos termos e da política; as novidades são um consentimento à parte.
+    accept_terms: bool
+    marketing_consent: bool = False
+
+    @field_validator("accept_terms")
+    @classmethod
+    def must_accept(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError(
+                "Para criar a conta, aceite os Termos de uso e a Política de privacidade."
+            )
+        return value
+
+
+class DeleteAccount(Input):
+    password: str = Field(max_length=128)
 
 
 class UserUpdate(Input):
     name: str | None = Field(default=None, min_length=3, max_length=120)
     phone: Phone = None
     city: str | None = Field(default=None, min_length=2, max_length=80)
+    marketing_consent: bool | None = None
 
 
 class PasswordChange(Input):
@@ -119,6 +137,7 @@ class UserOut(Output):
     city: str | None
     role: Role
     created_at: UtcDatetime
+    marketing_consent: bool = False
 
 
 class Token(BaseModel):
@@ -147,6 +166,15 @@ class FaqItem(Input):
     answer: str = Field(min_length=1, max_length=1500)
 
 
+class QuickReply(Input):
+    title: str = Field(min_length=2, max_length=40)
+    text: str = Field(min_length=1, max_length=1000)
+
+
+class QuickRepliesIn(Input):
+    items: list[QuickReply] = Field(max_length=20)
+
+
 class Testimonial(Input):
     name: str = Field(min_length=2, max_length=80)
     event: str = Field(default="", max_length=80)
@@ -173,6 +201,9 @@ class SiteOut(Output):
     phone: str
     email: str
     instagram: str
+    legal_name: str
+    cnpj: str
+    address: str
     hero_image_id: int | None
     owner_image_id: int | None
     history_image_id: int | None
@@ -206,6 +237,9 @@ class SiteUpdate(Input):
     phone: str | None = Field(default=None, max_length=20)
     email: str | None = Field(default=None, max_length=255)
     instagram: str | None = Field(default=None, max_length=60)
+    legal_name: str | None = Field(default=None, max_length=160)
+    cnpj: str | None = Field(default=None, max_length=20)
+    address: str | None = Field(default=None, max_length=200)
     hero_image_id: int | None = None
     owner_image_id: int | None = None
     history_image_id: int | None = None
@@ -676,3 +710,42 @@ class MenuIn(Input):
 class MenuOut(MenuIn):
     model_config = ConfigDict(extra="ignore")
     updated_at: UtcDatetime | None = None
+
+
+class AssistantIn(BaseModel):
+    question: str = Field(min_length=1, max_length=300, description="Pergunta da dona.")
+
+
+class PurchaseSheetIn(BaseModel):
+    guests: int = Field(ge=1, le=20000)
+    event_type: str | None = Field(default=None, max_length=80)
+
+
+class ReceiptItemIn(Input):
+    """Linha do cupom: insumo existente (item_id) ou novo (nome, categoria, unidade)."""
+
+    item_id: int | None = None
+    new_name: str | None = Field(default=None, min_length=1, max_length=120)
+    new_category: str | None = Field(default=None, min_length=1, max_length=60)
+    new_unit: str | None = Field(default=None, min_length=1, max_length=20)
+    quantity: Qty
+    unit_cost: Money
+
+    @model_validator(mode="after")
+    def needs_an_item(self) -> "ReceiptItemIn":
+        if self.item_id is None and not (self.new_name and self.new_category and self.new_unit):
+            raise ValueError(
+                "Escolha o insumo do estoque ou informe nome, categoria e unidade do novo."
+            )
+        return self
+
+
+class ReceiptSaveIn(Input):
+    entry_date: date
+    supplier: str = Field(default="", max_length=120)
+    invoice: str = Field(default="", max_length=40)
+    items: list[ReceiptItemIn] = Field(min_length=1, max_length=200)
+
+
+class BusyDate(BaseModel):
+    busy: bool

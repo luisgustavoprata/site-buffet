@@ -1,5 +1,6 @@
 """Regras que mais de uma rota usa: conteúdo do site e limpeza de fotos sem uso."""
 
+import asyncio
 from collections.abc import Iterable
 from datetime import timedelta
 
@@ -76,7 +77,7 @@ async def store_upload(
             f"A foto passa de {settings.max_upload_mb} MB. Envie uma versão menor.",
         )
     try:
-        processed = process_upload(raw)
+        processed = await asyncio.to_thread(process_upload, raw)  # não trava o servidor
     except InvalidImage as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     image = Image(

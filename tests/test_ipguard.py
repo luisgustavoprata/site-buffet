@@ -73,6 +73,7 @@ def register(client, ip, email):
         "phone": "11987654321",
         "city": "Campinas, SP",
         "password": PASSWORD,
+        "accept_terms": True,
     }
     return client.post("/auth/register", json=payload, headers=as_ip(ip))
 

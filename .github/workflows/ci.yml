@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read  # o CI só lê o código
+
 jobs:
   lint-e-testes:
     name: Lint e testes (SQLite, Python ${{ matrix.python }})

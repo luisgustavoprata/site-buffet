@@ -6,7 +6,7 @@ em qualquer hospedagem, inclusive no plano gratuito do Render.
 """
 
 import secrets
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Annotated
 
 from fastapi import (
@@ -24,9 +24,10 @@ from sqlalchemy import and_, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from app.deps import CurrentUser, OwnerUser, SessionDep, SettingsDep, TodayDep
-from app.models import Message, Quote, QuoteStatus, Role, User, utcnow
+from app.models import FinanceEvent, Message, Quote, QuoteStatus, Role, User, utcnow
 from app.notifications import alert_message, alert_new_quote, run_alert
 from app.schemas import (
+    BusyDate,
     ClientSummary,
     ErrorResponse,
     MessageCreate,
@@ -50,6 +51,14 @@ NOT_FOUND = {404: {"model": ErrorResponse, "description": "Pedido não encontrad
 QUOTES_PER_DAY = 5
 MESSAGES_PER_WINDOW = 30
 MESSAGE_WINDOW = timedelta(minutes=10)
+PHOTOS_PER_HOUR = 20  # as fotos ficam guardadas no banco: limite próprio
+PHOTOS_PER_QUOTE = 60
+
+
+def _lock_user(db: Session, user: User) -> None:
+    """Uma requisição por vez por cliente até o commit: rajadas paralelas não furam os limites.
+    (No SQLite, que já serializa as gravações, o comando não tem efeito.)"""
+    db.execute(select(User.id).where(User.id == user.id).with_for_update())
 
 
 def _too_many(db: Session, query, limit: int, message: str) -> None:
@@ -128,6 +137,7 @@ def create_quote(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "A data do evento já passou. Confira a data."
         )
+    _lock_user(db, user)
     _too_many(
         db,
         select(func.count(Quote.id)).where(
@@ -182,6 +192,24 @@ def unread(db: SessionDep, user: CurrentUser) -> Unread:
             select(func.count()).select_from(Quote).where(Quote.status == QuoteStatus.NEW)
         )
     return Unread(unread=count or 0, new_quotes=new_quotes or 0)
+
+
+@router.get(
+    "/quotes/data-ocupada",
+    response_model=BusyDate,
+    summary="Avisa se já há evento do buffet na data (sem mostrar de quem)",
+)
+def busy_date(data: date, db: SessionDep, _user: CurrentUser) -> BusyDate:
+    taken = db.scalar(
+        select(func.count(FinanceEvent.id)).where(
+            FinanceEvent.event_date == data, FinanceEvent.status.in_(("confirmado", "realizado"))
+        )
+    ) or db.scalar(
+        select(func.count(Quote.id)).where(
+            Quote.event_date == data, Quote.status == QuoteStatus.CLOSED
+        )
+    )
+    return BusyDate(busy=bool(taken))
 
 
 @router.get(
@@ -275,6 +303,26 @@ async def send_photo(
     caption: Annotated[str, Form(max_length=4000, description="Legenda.")] = "",
 ) -> Message:
     quote = _get_quote(db, quote_id, user)
+    if not user.is_owner:  # antes de gastar CPU e espaço com a foto
+        _lock_user(db, user)
+        _too_many(
+            db,
+            select(func.count(Message.id)).where(
+                Message.sender_id == user.id,
+                Message.image_id.is_not(None),
+                Message.created_at >= utcnow() - timedelta(hours=1),
+            ),
+            PHOTOS_PER_HOUR,
+            "Muitas fotos em pouco tempo. Tente de novo daqui a pouco.",
+        )
+        _too_many(
+            db,
+            select(func.count(Message.id)).where(
+                Message.quote_id == quote.id, Message.image_id.is_not(None)
+            ),
+            PHOTOS_PER_QUOTE,
+            "Esta conversa já tem muitas fotos. Fale com o buffet para enviar mais.",
+        )
     image = await store_upload(db, file, settings, access_key=secrets.token_urlsafe(24))
     message = _post(db, quote, user, body=caption.strip(), image=image)
     db.commit()  # o aviso roda numa sessão própria: precisa enxergar o que foi salvo
@@ -284,6 +332,7 @@ async def send_photo(
 
 def _post(db: Session, quote: Quote, user: User, **fields) -> Message:
     if not user.is_owner:
+        _lock_user(db, user)
         _too_many(
             db,
             select(func.count(Message.id)).where(
@@ -387,3 +436,27 @@ def reset_client_password(
     password = "-".join(parts)
     client.password_hash = hash_password(password, settings.password_iterations)
     return TemporaryPassword(password=password)
+
+
+@router.post(
+    "/quotes/{quote_id}/desistir",
+    response_model=QuoteOut,
+    summary="O cliente desiste do pedido",
+    responses=NOT_FOUND,
+)
+def withdraw(
+    quote_id: int, db: SessionDep, user: CurrentUser, request: Request, tasks: BackgroundTasks
+) -> QuoteOut:
+    quote = _get_quote(db, quote_id, user)
+    if user.is_owner:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Só o cliente pode desistir do pedido.")
+    if quote.status in (QuoteStatus.CLOSED, QuoteStatus.DECLINED):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Este pedido já foi encerrado. Fale com o buffet pela conversa.",
+        )
+    message = _post(db, quote, user, body="Desisti deste pedido. Obrigado(a) pela atenção!")
+    quote.status = QuoteStatus.DECLINED
+    db.commit()
+    tasks.add_task(run_alert, request.app.state, alert_message, message.id)
+    return _summaries(db, [quote], user)[0]

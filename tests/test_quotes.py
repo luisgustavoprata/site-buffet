@@ -231,3 +231,33 @@ def test_clients_cannot_flood_quotes_or_messages(api, ana, owner):
     flood = api.client.post(f"/quotes/{quote['id']}/messages", json={"body": "mais"}, headers=ana)
     assert flood.status_code == 429
     api.say(owner, quote["id"], "A administração responde sem limite")
+
+
+def test_photo_limit_per_hour(api, client, ana, owner):
+    from app.routers import quotes as q
+
+    quote = api.quote(ana)
+    url = f"/quotes/{quote['id']}/photos"
+
+    def photo(headers):
+        return client.post(
+            url, files={"file": ("p.png", png_bytes(), "image/png")}, headers=headers
+        )
+
+    for _ in range(q.PHOTOS_PER_HOUR):
+        assert photo(ana).status_code == 201
+    assert photo(ana).status_code == 429
+    assert photo(owner).status_code == 201  # a administração não tem o limite
+
+
+def test_photo_over_the_pixel_limit_is_refused(api, client, ana, monkeypatch):
+    from app import images
+
+    monkeypatch.setattr(images.PILImage, "MAX_IMAGE_PIXELS", 100)  # PNG de 11x11 = 121 px
+    quote = api.quote(ana)
+    big = client.post(
+        f"/quotes/{quote['id']}/photos",
+        files={"file": ("p.png", png_bytes((11, 11)), "image/png")},
+        headers=ana,
+    )
+    assert big.status_code == 422

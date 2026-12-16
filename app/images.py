@@ -14,7 +14,7 @@ from PIL import ImageOps, UnidentifiedImageError
 MAX_SIDE = 1920  # lado maior, em pixels: nítido em telas grandes, leve no celular
 QUALITY = 82
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP", "MPO"}  # MPO: JPEG de algumas câmeras de celular
-PILImage.MAX_IMAGE_PIXELS = 60_000_000  # recusa "bombas" de descompressão
+PILImage.MAX_IMAGE_PIXELS = 25_000_000  # recusa "bombas" de descompressão
 
 
 class InvalidImage(ValueError):
@@ -34,6 +34,10 @@ def process_upload(raw: bytes) -> ProcessedImage:
         with PILImage.open(io.BytesIO(raw)) as source:
             if source.format not in ALLOWED_FORMATS:
                 raise InvalidImage("Envie uma foto em JPG, PNG ou WebP.")
+            if (
+                source.width * source.height > PILImage.MAX_IMAGE_PIXELS
+            ):  # o Pillow só barra acima do dobro
+                raise InvalidImage("Esta foto é grande demais. Reduza o tamanho e tente de novo.")
             image = ImageOps.exif_transpose(source)  # foto de celular "deitada" fica em pé
             image.thumbnail((MAX_SIDE, MAX_SIDE), PILImage.Resampling.LANCZOS)
             keeps_transparency = image.mode in ("RGBA", "LA") or "transparency" in image.info

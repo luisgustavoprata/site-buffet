@@ -98,7 +98,7 @@ def test_old_demo_gets_the_new_brand(settings):
     with TestClient(create_app(demo)) as client:
         site = client.get("/site").json()
         assert site["business_name"] == "Brunoise Gastronomia"
-        assert site["history_title"] == "Por que Brunoise"
+        assert site["history_title"] == "Por que Brunoise?"
         assert site["hero_image_id"]  # as fotos continuam
 
 

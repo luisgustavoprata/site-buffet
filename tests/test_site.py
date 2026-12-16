@@ -136,3 +136,14 @@ def test_home_has_link_preview_tags(client, owner, api):
     client.patch("/admin/site", json={"hero_image_id": cover}, headers=owner)
     assert "/capa.jpg" in client.get("/").text
     assert client.get("/capa.jpg").headers["content-type"].startswith("image/")
+
+
+def test_chunked_body_without_content_length_is_refused(client):
+    from app.main import MAX_BODY_BYTES
+
+    def body():
+        for _ in range(MAX_BODY_BYTES // 1_000_000 + 2):
+            yield b"x" * 1_000_000
+
+    sent = client.post("/auth/register", content=body())  # sem Content-Length: vai em partes
+    assert sent.status_code == 413
