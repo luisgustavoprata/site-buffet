@@ -13,6 +13,7 @@ from html import escape
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import (
     FileResponse,
     HTMLResponse,
@@ -249,12 +250,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response.headers.setdefault("Content-Security-Policy", csp)
         response.headers.setdefault("Permissions-Policy", PERMISSIONS_POLICY)
         response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        if request.url.path.startswith("/static/") and response.status_code in (200, 304):
+            # Scripts e estilos mudam sem trocar de nome: o navegador confere (ETag) antes de
+            # reusar. Imagens e fontes mudam raramente e podem ficar um dia no cache.
+            text_asset = request.url.path.endswith((".js", ".css", ".html", ".json"))
+            response.headers.setdefault(
+                "Cache-Control", "no-cache" if text_asset else "public, max-age=86400"
+            )
         if production:
             # O navegador passa a usar só HTTPS neste endereço, mesmo se alguém digitar http://.
             response.headers.setdefault(
                 "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
             )
         return response
+
+    # Comprime texto (JS, CSS, JSON) acima de 1 KB; imagens já vêm comprimidas e passam direto.
+    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
 
     # Registrado por último, roda primeiro: recusa envios grandes antes de ler o corpo.
     @app.middleware("http")
