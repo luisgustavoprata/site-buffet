@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Query, Response, status
 from sqlalchemy import delete, extract, func, select
 from sqlalchemy.orm import Session
 
-from app import assistant, finance
+from app import assistant, finance, purchase_sheet, services
 from app.deps import OwnerUser, SessionDep, TodayDep
 from app.models import (
     Expense,
@@ -38,6 +38,7 @@ from app.schemas import (
     FinanceImport,
     PricingIn,
     PricingOut,
+    PurchaseSheetIn,
     StockInIn,
     StockInOut,
     StockItemIn,
@@ -854,3 +855,28 @@ def ask_assistant(payload: AssistantIn, db: SessionDep, _owner: OwnerUser, today
     """Só a dona. Reconhece o assunto por palavras-chave (sem serviço externo) e responde com os
     dados da gestão; estimativas avisam que os valores são aproximados."""
     return assistant.ask(db, payload.question, today)
+
+
+@router.post(
+    "/assistente/planilha",
+    summary="Lista de compras em planilha (.xlsx), pronta para imprimir em A4",
+)
+def purchase_spreadsheet(
+    payload: PurchaseSheetIn, db: SessionDep, _owner: OwnerUser, today: TodayDep
+) -> Response:
+    data = assistant.plan(db, payload.guests, payload.event_type)
+    if data is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Ainda não há um evento com saída de estoque lançada para servir de base.",
+        )
+    file = purchase_sheet.build(
+        data, services.get_site(db).business_name, today.strftime("%d/%m/%Y")
+    )
+    return Response(
+        file,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="lista-de-compras-{payload.guests}.xlsx"'
+        },
+    )

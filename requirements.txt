@@ -8,3 +8,4 @@ psycopg[binary]==3.3.6
 Pillow==13.0.0
 tzdata==2026.5
 cryptography==50.0.1
+xlsxwriter==3.2.9

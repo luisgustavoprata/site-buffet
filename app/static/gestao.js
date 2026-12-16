@@ -1350,22 +1350,20 @@ function quoteFinanceLink(quote) {
 
 const ASSISTANT_CHAT = []; // fica na memória enquanto a página está aberta
 
+/** A planilha (A4, com logo) é gerada no servidor; aqui só baixamos o arquivo. */
 async function downloadPurchaseXlsx(p) {
-  await loadLib(GESTAO_LIBS.xlsx);
-  const wb = XLSX.utils.book_new();
-  const ref = p.reference;
-  const rows = [
-    [`Lista de compras para ${p.guests} convidados`],
-    [`Base: evento ${ref.code} (${ref.client}, ${ref.guests} convidados). Valores aproximados: o preço dos insumos muda com frequência.`],
-    [],
-    ["Código", "Insumo", "Unid.", "Precisa", "Em estoque", "Comprar", "Custo unit. (R$)", "Valor (R$)"],
-    ...p.items.map((i, n) => [i.code, i.name, i.unit, i.needed, i.balance, i.to_buy, i.unit_cost, { t: "n", f: `F${n + 5}*G${n + 5}` }]),
-    ["", "", "", "", "", "", "Total", { t: "n", f: `SUM(H5:H${p.items.length + 4})` }],
-  ];
-  const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws["!cols"] = [10, 34, 8, 11, 12, 11, 16, 14].map((wch) => ({ wch }));
-  XLSX.utils.book_append_sheet(wb, ws, "Lista de compras");
-  XLSX.writeFile(wb, `lista-de-compras-${p.guests}-convidados.xlsx`);
+  const response = await fetch(`${G}/assistente/planilha`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${api.token}` },
+    body: JSON.stringify({ guests: p.guests, event_type: p.reference.type }),
+  });
+  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || "Não foi possível gerar a planilha.");
+  const url = URL.createObjectURL(await response.blob());
+  const a = h("a", { href: url, download: `lista-de-compras-${p.guests}.xlsx` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 async function finAssistente(content) {
@@ -1380,7 +1378,7 @@ async function finAssistente(content) {
       h("thead", {}, h("tr", {}, r.columns.map((c) => h("th", {}, c)))),
       h("tbody", {}, r.rows.map((row) => h("tr", {}, row.map((c) => h("td", {}, String(c)))))))));
     if (r.note) kids.push(h("p", { class: "asst__note" }, r.note));
-    if (r.purchase?.items?.length) kids.push(h("button", { class: "btn btn--primary", type: "button", onclick: () => downloadPurchaseXlsx(r.purchase).catch((e) => toast(e.message)) }, "Baixar planilha de compras (.xlsx)"));
+    if (r.purchase?.items?.length) kids.push(h("button", { class: "btn btn--primary", type: "button", onclick: () => downloadPurchaseXlsx(r.purchase).catch((e) => toast(e.message)) }, "Baixar planilha de compras (A4, .xlsx)"));
     if (r.suggestions?.length) kids.push(chips(r.suggestions));
     bubble("bot", ...kids);
   }

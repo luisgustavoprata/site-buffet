@@ -158,3 +158,28 @@ def test_ranking_next_event_and_waiting_messages(client, owner, gestao):  # noqa
     nxt = ask(client, owner, "Qual o próximo evento?")
     assert "Família Andrade" in nxt["answer"] and "3 dia(s)" in nxt["answer"]
     assert "Nenhum cliente" in ask(client, owner, "clientes esperando resposta")["answer"]
+
+
+def test_purchase_spreadsheet_is_an_a4_xlsx_with_logo(client, owner, ana, gestao):  # noqa: F811
+    item = gestao.item()
+    event = gestao.event(guests=100)
+    gestao.post(
+        "/saidas",
+        entry_date="2030-01-10",
+        item_id=item["id"],
+        quantity=30,
+        kind="evento",
+        event_id=event["id"],
+    )
+    url = f"{G}/assistente/planilha"
+    assert client.post(url, json={"guests": 50}, headers=ana).status_code == 403
+    out = client.post(url, json={"guests": 50}, headers=owner)
+    assert out.status_code == 200 and out.content[:2] == b"PK"
+    import io
+    import zipfile
+
+    z = zipfile.ZipFile(io.BytesIO(out.content))
+    assert any(n.startswith("xl/media/") for n in z.namelist())  # logo
+    sheet = z.read("xl/worksheets/sheet1.xml").decode()
+    assert 'paperSize="9"' in sheet and 'fitToHeight="0"' in sheet
+    assert "Picanha bovina" in z.read("xl/sharedStrings.xml").decode()

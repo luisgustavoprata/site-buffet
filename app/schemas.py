@@ -704,3 +704,8 @@ class MenuOut(MenuIn):
 
 class AssistantIn(BaseModel):
     question: str = Field(min_length=1, max_length=300, description="Pergunta da dona.")
+
+
+class PurchaseSheetIn(BaseModel):
+    guests: int = Field(ge=1, le=20000)
+    event_type: str | None = Field(default=None, max_length=80)
