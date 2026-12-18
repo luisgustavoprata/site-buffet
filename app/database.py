@@ -46,6 +46,7 @@ NEW_COLUMNS = [
     ("users", "terms_version", "VARCHAR(20)"),
     ("users", "marketing_consent", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("users", "marketing_consent_at", "TIMESTAMP WITH TIME ZONE"),
+    ("site_content", "demo_seed_version", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 

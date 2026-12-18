@@ -121,6 +121,7 @@ class SiteContent(Base):
     testimonials: Mapped[list] = mapped_column(JSON, default=list)
     included: Mapped[list] = mapped_column(JSON, default=list)
     quick_replies: Mapped[list] = mapped_column(JSON, default=list)  # só a dona vê
+    demo_seed_version: Mapped[int] = mapped_column(Integer, default=0)  # ver app/seed.py
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )

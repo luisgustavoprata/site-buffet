@@ -196,13 +196,36 @@ DEMO_TEXTS = {
 }
 OLD_DEMO_NAME = "Buffet Alecrim"
 
+# Suba este número sempre que mudar DEMO_TEXTS ou uma foto em app/demo/: o site de demonstração
+# já publicado (banco de dados permanente, sobrevive a cada novo deploy) recebe a atualização na
+# próxima vez que o servidor subir. Sem isso, o texto e as fotos do primeiro deploy ficariam
+# congelados para sempre, porque seed_demo só roda de verdade uma vez, no banco vazio.
+DEMO_SEED_VERSION = 2
 
-def _refresh_old_demo(db: Session) -> None:
-    """Demonstração criada antes da marca Brunoise: troca só os textos (fotos ficam)."""
+
+def _refresh_demo_content(db: Session) -> None:
+    """Atualiza textos e fotos do site de demonstração para a versão atual do código.
+
+    Preserva tudo o que não é texto/foto padrão: eventos, estoque, pedidos e conversas de teste
+    continuam do jeito que estavam. Não roda se o site já foi promovido a produção de verdade
+    (SEED_DEMO desligado): nesse caso seed_demo nem chama esta função.
+
+    shortcut: isto sobrescreve texto/fotos sem checar se alguém editou pelo painel depois do
+    último deploy (fase de demonstração, sem conteúdo real ainda). Antes do lançamento de
+    verdade, troque por uma comparação com os valores antigos, como `_refresh_old_demo` fazia.
+    """
     site = db.get(SiteContent, SITE_ID)
-    if site is not None and site.business_name == OLD_DEMO_NAME:
-        for field, value in DEMO_TEXTS.items():
-            setattr(site, field, value)
+    if site is None:
+        return
+    # a marca antiga some mesmo que a versão pareça em dia (ex.: alguém testou renomear pelo painel)
+    if site.demo_seed_version >= DEMO_SEED_VERSION and site.business_name != OLD_DEMO_NAME:
+        return
+    for field, value in DEMO_TEXTS.items():
+        setattr(site, field, value)
+    site.hero_image_id = _image(db, "capa-banquete")
+    site.owner_image_id = _image(db, "retrato-chef")
+    site.history_image_id = _image(db, "historia-cozinha")
+    site.demo_seed_version = DEMO_SEED_VERSION
 
 
 def _site_is_blank(db: Session) -> bool:
@@ -222,7 +245,7 @@ def _site_is_blank(db: Session) -> bool:
 
 def seed_demo(db: Session, today: date, iterations: int) -> None:
     if db.scalar(select(User.id).where(User.email == DEMO_OWNER[0])) is not None:
-        _refresh_old_demo(db)
+        _refresh_demo_content(db)
         _demo_reactions(db)
         _demo_gestao(db)
         return  # a demonstração já existe: reiniciar o servidor não duplica nada
@@ -256,6 +279,7 @@ def seed_demo(db: Session, today: date, iterations: int) -> None:
             hero_image_id=_image(db, "capa-banquete"),
             owner_image_id=_image(db, "retrato-chef"),
             history_image_id=_image(db, "historia-cozinha"),
+            demo_seed_version=DEMO_SEED_VERSION,
         )
     )
     db.add_all(
