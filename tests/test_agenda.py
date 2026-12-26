@@ -14,6 +14,7 @@ from sqlalchemy import inspect, text
 
 from app.config import Settings, check_url
 from app.database import Base, add_missing_columns, make_engine
+from tests.conftest import PASSWORD
 
 TOKEN = "senha-da-ligacao-so-para-os-testes-0001"
 EVENT = {
@@ -312,3 +313,36 @@ def test_long_warning_fits_in_the_database(client, quote, owner, agenda):
     agenda.answer = (200, {"status": "updated", "warning": "x" * 900})
     result = close(client, quote, owner)["agenda"]
     assert (result["state"], len(result["note"])) == ("sent", 300)
+
+
+def test_deleting_the_account_keeps_what_the_agenda_still_needs(
+    client, api, quote, ana, owner, agenda
+):
+    """Evento lançado continua cancelável; cancelamento que não chegou continua reenviável."""
+    waiting = api.quote(ana)
+    close(client, quote, owner)
+    close(client, waiting, owner)
+    agenda.answer = (503, {})
+    change(client, waiting, owner, "em_conversa")
+    gone = client.post("/auth/me/delete", json={"password": PASSWORD}, headers=ana)
+    assert gone.status_code == 204
+    agenda.answer = (200, {"status": "cancelled"})
+    assert retry(client, waiting, owner).json()["agenda"]["state"] == "sent"
+    saved = client.get(f"/quotes/{quote['id']}", headers=owner).json()
+    assert (saved["agenda"]["state"], saved["agenda"]["event"]) == ("sent", None)
+    assert saved["location"] == ""  # o formulário vem vazio e não troca o endereço real na Agenda
+    again = close(client, quote, owner, guests=90)
+    assert again["agenda"]["state"] == "sent"
+    sent = agenda.calls[-1][3]
+    assert (sent["client_name"], sent["client_email"]) == ("Conta excluída", None)
+    change(client, quote, owner, "nao_fechado")
+    assert agenda.calls[-1][1].endswith("/cancel")
+
+
+def test_deleting_the_account_with_a_closing_that_never_arrived(client, quote, ana, owner, agenda):
+    agenda.answer = (503, {})
+    close(client, quote, owner)
+    client.post("/auth/me/delete", json={"password": PASSWORD}, headers=ana)
+    assert retry(client, quote, owner).status_code == 409  # sem os dados, nada a reenviar
+    agenda.answer = (200, {"status": "created"})
+    assert close(client, quote, owner)["agenda"]["state"] == "sent"

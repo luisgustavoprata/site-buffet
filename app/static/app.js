@@ -748,6 +748,8 @@ const ROUTES = [
   [/^\/portfolio\/(\d+)$/, (m) => renderEvent(Number(m[1]))],
   [/^\/entrar$/, (m, q) => renderAuth("login", q)],
   [/^\/cadastro$/, (m, q) => renderAuth("register", q)],
+  [/^\/esqueci$/, () => renderForgot()],
+  [/^\/nova-senha$/, () => renderNewPassword()],
   [/^\/orcamento$/, () => renderQuoteForm()],
   [/^\/conta$/, () => renderAccount()],
   [/^\/conta\/pedidos\/(\d+)$/, (m) => renderAccount(Number(m[1]))],
@@ -775,6 +777,7 @@ async function render() {
 const isCurrent = (seq) => seq === renderSeq;
 
 async function boot() {
+  takeResetCode(); // antes do primeiro pedido ao servidor
   fill(root(), loading());
   try {
     const [site, health] = await Promise.all([api.get("/site"), api.get("/health"), session.restore()]);
@@ -885,7 +888,7 @@ function renderNotFound() {
         h("a", { class: "btn btn--ghost", href: "#/portfolio" }, "Ver portfólio")))));
 }
 
-const LEGAL_UPDATED = "15 de dezembro de 2026"; // mude junto com TERMS_VERSION (app/legal.py)
+const LEGAL_UPDATED = "26 de dezembro de 2026"; // mude junto com TERMS_VERSION (app/legal.py)
 
 /** Identificação da empresa: só mostra o que a administração preencheu (nada inventado). */
 function companyLines() {
@@ -936,7 +939,9 @@ function renderPrivacy() {
       ["Com quem os dados são compartilhados",
         "Não vendemos seus dados e não os usamos para propaganda de terceiros. Eles ficam com empresas que prestam o serviço técnico em nosso nome (operadores):",
         ["Render Services, Inc.: hospedagem do site e do banco de dados (servidores fora do Brasil, o que caracteriza transferência internacional de dados, feita para a prestação deste serviço).",
-          "Serviços de notificação do navegador (Google, Mozilla, Apple ou Microsoft, conforme o seu aparelho): recebem apenas o endereço técnico e o conteúdo da notificação, e só se você ativar."],
+          "Serviços de notificação do navegador (Google, Mozilla, Apple ou Microsoft, conforme o seu aparelho): recebem apenas o endereço técnico e o conteúdo da notificação, e só se você ativar.",
+          "Dropbox, Inc.: guarda a cópia de segurança do banco de dados quando o sistema roda em computador do buffet (servidores fora do Brasil).",
+          s.reset_by_email && "Provedor de e-mail do buffet: recebe o seu endereço de e-mail para entregar o link de senha nova, só quando você pede."].filter(Boolean),
         "Os links para WhatsApp e Instagram abrem os serviços deles; ao clicar, valem as regras de privacidade de cada um. Este site não usa Google Analytics, Meta Pixel, anúncios nem outros rastreadores."],
       ["Cookies e armazenamento no aparelho",
         "O site não usa cookies. Guarda no seu navegador apenas: o acesso à sua conta (para você continuar logado), o lembrete de que você já viu o aviso de privacidade ou o convite de notificações, e o rascunho do cadastro enquanto a aba está aberta. São itens essenciais ao funcionamento e não rastreiam você. As fontes de letra são servidas pelo próprio site."],
@@ -944,7 +949,8 @@ function renderPrivacy() {
         ["Pedidos que não fecharam: 12 meses depois da última mensagem, e depois são apagados.",
           "Pedidos fechados: 5 anos depois da última mensagem (prazo fiscal e de defesa do consumidor).",
           "Contas que nunca pediram orçamento nem comentaram: 24 meses, e depois são apagadas.",
-          "Conta excluída por você: apagamos a conta, os pedidos, as conversas, as fotos enviadas, os comentários e as notificações, exceto os registros financeiros acima."]],
+          "Conta excluída por você: apagamos na hora a conta, os pedidos, as conversas, as fotos enviadas, os comentários e as notificações, exceto os registros financeiros acima. De um evento já fechado fica só o registro sem os seus dados (data, tipo de festa, número de convidados e faixa de investimento).",
+          "Cópias de segurança: só as 14 mais recentes são guardadas; o que foi apagado some delas conforme são substituídas."]],
       ["Seus direitos (LGPD, art. 18)",
         "Você pode, a qualquer momento e sem custo:",
         ["confirmar que tratamos seus dados e acessá-los: em Minha conta, botão Baixar meus dados (arquivo que serve também para portabilidade);",
@@ -1721,7 +1727,6 @@ function renderAuth(mode, query) {
   if (matchMedia("(min-width: 900px)").matches) form.querySelector("input")?.focus(); // no celular o teclado cobriria a tela
 }
 
-/** Senha esquecida: o site não manda e-mail, então o pedido vai pelo WhatsApp do buffet. */
 /** Aceite obrigatório e consentimento de novidades, separados e nunca pré-marcados. */
 function consentBoxes() {
   const box = (name, ...label) => h("label", { class: "check" },
@@ -1734,12 +1739,125 @@ function consentBoxes() {
     box("marketing_consent", "Quero receber ideias de festa e novidades por notificação (opcional). Posso desligar quando quiser."));
 }
 
-function forgotLink() {
+/** Conversa no WhatsApp do buffet já com o pedido de uma senha nova, ou nada se não houver número. */
+function forgotWhatsapp(label) {
   const wa = whatsappLink(state.site.phone);
   const text = encodeURIComponent(`Olá! Esqueci a senha da minha conta no site da ${state.site.business_name}.`);
+  return wa && h("a", { href: `${wa}?text=${text}`, target: "_blank", rel: "noopener" }, label);
+}
+
+/** Senha esquecida: link por e-mail; sem o e-mail configurado no servidor, o WhatsApp do buffet. */
+function forgotLink() {
   return h("p", { class: "forgot" },
-    wa ? h("a", { href: `${wa}?text=${text}`, target: "_blank", rel: "noopener" }, "Esqueci minha senha")
-      : h("span", { class: "muted" }, "Esqueceu a senha? Chame a gente no WhatsApp ou pelo telefone do rodapé: criamos uma nova para você."));
+    state.site.reset_by_email ? h("a", { href: "#/esqueci" }, "Esqueci minha senha")
+      : forgotWhatsapp("Esqueci minha senha")
+        || h("span", { class: "muted" }, "Esqueceu a senha? Chame a gente no WhatsApp ou pelo telefone do rodapé: criamos uma nova para você."));
+}
+
+function passwordPage(title, ...content) {
+  document.title = `${title} | ${state.site.business_name}`;
+  splitPage("Vamos recuperar o seu acesso", "Em poucos passos você volta para os seus pedidos e conversas.",
+    h("div", { class: "panel-card panel-card--auth" },
+      h("div", { class: "panel-card__head" }, h("h1", null, title)), content),
+    { minimal: true });
+}
+
+function renderForgot() {
+  if (state.user) return go("/conta");
+  if (!state.site.reset_by_email) return go("/entrar");
+  let typed = "";
+  try {
+    typed = JSON.parse(sessionStorage.getItem("buffet.cadastro") || "{}").email || ""; // o que digitou ao tentar entrar
+  } catch {
+    /* sem armazenamento: começa vazio */
+  }
+  const back = () => h("a", { class: "btn btn--ghost btn--block", href: "#/entrar" }, "Voltar para entrar");
+  const form = h("form", { class: "form", novalidate: true },
+    h("p", { class: "form__error", role: "alert", tabindex: "-1" }),
+    h("p", null, "Digite o e-mail da sua conta. Vamos mandar um link para você criar uma senha nova."),
+    field({ label: "E-mail", name: "email", type: "email", inputmode: "email", autocapitalize: "none", spellcheck: "false", autocomplete: "email", required: true, value: typed }),
+    h("button", { class: "btn btn--primary btn--block", type: "submit" }, "Enviar o link"),
+    back());
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    submitting(form, async () => {
+      const email = formValues(form).email.trim();
+      await api.post("/auth/forgot", { email });
+      const wa = forgotWhatsapp("Fale com a gente no WhatsApp");
+      const done = h("div", { class: "form", role: "status", tabindex: "-1" },
+        h("p", null, "Se houver uma conta com ", h("strong", { style: "overflow-wrap:anywhere" }, email), ", o link chega em alguns minutos."),
+        h("p", { class: "muted" }, "Ele vale por 30 minutos. Não chegou? Confira a caixa de spam. ", wa, wa && "."),
+        back());
+      form.replaceWith(done);
+      done.focus();
+    });
+  });
+  passwordPage("Esqueci minha senha", form);
+}
+
+const RESET_KEY = "buffet.codigo";
+let resetCode = null;
+
+/** O código do e-mail vem depois do "#" e sai do endereço logo: não fica no histórico nem vai ao servidor. */
+function takeResetCode() {
+  const [path, query] = currentPath().split("?");
+  const code = path === "/nova-senha" && new URLSearchParams(query || "").get("codigo");
+  if (!code) return;
+  resetCode = code;
+  try {
+    sessionStorage.setItem(RESET_KEY, code); // continua valendo se a página recarregar
+  } catch {
+    /* sem armazenamento: vale até recarregar */
+  }
+  history.replaceState(null, "", "#/nova-senha");
+}
+
+function forgetResetCode() {
+  resetCode = null;
+  try {
+    sessionStorage.removeItem(RESET_KEY);
+  } catch {
+    /* ignora */
+  }
+}
+
+function renderNewPassword() {
+  takeResetCode();
+  try {
+    resetCode ||= sessionStorage.getItem(RESET_KEY);
+  } catch {
+    /* sem armazenamento */
+  }
+  const another = () => h("a", { class: "btn btn--ghost btn--block", href: state.site.reset_by_email ? "#/esqueci" : "#/entrar" },
+    state.site.reset_by_email ? "Pedir outro link" : "Voltar para entrar");
+  if (!resetCode) {
+    passwordPage("Criar uma senha nova", h("div", { class: "form" },
+      h("p", null, "Para criar uma senha nova, abra o link que chegou no seu e-mail."), another()));
+    return;
+  }
+  const form = h("form", { class: "form", novalidate: true },
+    h("p", { class: "form__error", role: "alert", tabindex: "-1" }),
+    passwordField({ label: "Nova senha", name: "new_password", autocomplete: "new-password", required: true, minlength: 8, hint: "Pelo menos 8 caracteres." }),
+    passwordField({ label: "Repita a nova senha", name: "confirm", autocomplete: "new-password", required: true }),
+    h("p", { class: "muted", style: "font-size:14px" }, "Todos os aparelhos em que você entrou vão sair da conta."),
+    h("button", { class: "btn btn--primary btn--block", type: "submit" }, "Salvar a senha nova"),
+    another());
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const { new_password, confirm } = formValues(form);
+    if (new_password !== confirm) {
+      showErrors(form, { errors: [{ field: "confirm", message: "As duas senhas não são iguais." }] });
+      return;
+    }
+    submitting(form, async () => {
+      await api.post("/auth/reset", { token: resetCode, new_password });
+      forgetResetCode();
+      session.clear();
+      toast("Senha nova criada. Agora entre com ela.");
+      go("/entrar");
+    });
+  });
+  passwordPage("Criar uma senha nova", form);
 }
 
 function renderQuoteForm() {
@@ -2072,7 +2190,7 @@ function clientQuote(q, href) {
 function printQuote(quote) {
   const sheet = h("div", { class: "print-sheet" },
     h("h1", null, `${state.site.business_name} · Pedido de orçamento`),
-    h("p", null, h("b", null, quote.event_type), ` em ${fmtDate(quote.event_date)} · ${plural(quote.guests, "convidado", "convidados")} · ${quote.location}`),
+    h("p", null, h("b", null, quote.event_type), ` em ${fmtDate(quote.event_date)} · ${plural(quote.guests, "convidado", "convidados")}${quote.location && ` · ${quote.location}`}`),
     quote.budget && h("p", null, `Investimento previsto: ${quote.budget}`),
     h("p", null, "Situação: ", STATUS[quote.status] || quote.status),
     quote.details && h("p", { style: "white-space:pre-wrap" }, quote.details),
@@ -2147,6 +2265,7 @@ function deleteAccount() {
     const form = h("form", { class: "form", novalidate: true },
       h("p", { class: "form__error", role: "alert", tabindex: "-1" }),
       h("p", null, "Isto apaga a sua conta, os pedidos de orçamento, as conversas, as fotos enviadas e os comentários. Não dá para desfazer."),
+      h("p", { class: "muted" }, "De um evento já fechado fica só o registro, sem os seus dados: data, tipo de festa, número de convidados e faixa de investimento."),
       passwordField({ label: "Digite a sua senha para confirmar", name: "password", autocomplete: "current-password", required: true }),
       h("div", { class: "form__actions" },
         h("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Cancelar"),
@@ -2276,7 +2395,10 @@ async function chatView(quoteId, { back, onStatus } = {}) {
     stick = body.scrollHeight - body.scrollTop - body.clientHeight < 120;
   });
 
-  body.append(h("p", { class: "chat__notice" }, owner
+  const gone = quote.client.deleted; // o cliente excluiu a conta: sobrou só o registro do evento
+  body.append(h("p", { class: "chat__notice" }, gone
+    ? "Este cliente excluiu a conta. A conversa e os dados pessoais foram apagados; ficou só o registro do evento."
+    : owner
     ? `Pedido enviado em ${DATE_SHORT.format(new Date(quote.created_at))}. As mensagens que você escrever aqui aparecem na conta de ${quote.client.name.split(" ")[0]}.`
     : `Pedido enviado! ${ownerFirst} responde por aqui. Você também pode mandar mais detalhes, fotos de referência ou dúvidas.`));
   quote.messages.forEach(addMessage);
@@ -2433,7 +2555,7 @@ async function chatView(quoteId, { back, onStatus } = {}) {
   const facts = h("div", { class: "quote-facts" },
     h("span", null, h("b", null, quote.event_type), ` em ${fmtDate(quote.event_date)}`),
     h("span", null, plural(quote.guests, "convidado", "convidados")),
-    h("span", null, quote.location),
+    quote.location && h("span", null, quote.location),
     quote.budget && h("span", null, `Investimento: ${quote.budget}`));
 
   const head = h("div", { class: "chat__head" },
@@ -2460,7 +2582,7 @@ async function chatView(quoteId, { back, onStatus } = {}) {
       replies.hidden = !list.length;
     }).catch(() => {});
   }
-  const chat = h("section", { class: "chat", "aria-label": "Conversa do pedido" }, head, body, replies, compose);
+  const chat = h("section", { class: "chat", "aria-label": "Conversa do pedido" }, head, body, !gone && replies, !gone && compose);
   chat.addEventListener("dragover", (e) => {
     if (![...e.dataTransfer.types].includes("Files")) return;
     e.preventDefault();
@@ -2626,7 +2748,7 @@ function clientCard(c) {
   const wa = whatsappLink(c.phone);
   return h("dl", { class: "client-card", "aria-label": "Dados do cliente" },
     h("div", null, h("dt", null, "Cliente"), h("dd", null, c.name)),
-    h("div", null, h("dt", null, "E-mail"), h("dd", null, h("a", { href: `mailto:${c.email}` }, c.email))),
+    h("div", null, h("dt", null, "E-mail"), h("dd", null, c.deleted ? "—" : h("a", { href: `mailto:${c.email}` }, c.email))),
     h("div", null, h("dt", null, "Telefone"), h("dd", null, c.phone || "—",
       wa && h("a", { href: wa, target: "_blank", rel: "noopener", style: "margin-left:8px;font-size:13px" }, "WhatsApp"))),
     h("div", null, h("dt", null, "Cidade"), h("dd", null, c.city || "—")),

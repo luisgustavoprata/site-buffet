@@ -31,6 +31,7 @@ IMAGE_FIELDS = ("hero_image_id", "owner_image_id", "history_image_id")
 def site_out(db, settings: Settings) -> SiteOut:
     out = SiteOut.model_validate(get_site(db))
     out.team_url = settings.agenda_public_url or None
+    out.reset_by_email = settings.reset_by_email
     photos = db.scalars(select(BioPhoto).order_by(BioPhoto.position, BioPhoto.id))
     out.bio_photos = [BioPhotoOut.model_validate(photo) for photo in photos]
     events, guests = db.execute(select(func.count(Event.id), func.sum(Event.guests))).one()

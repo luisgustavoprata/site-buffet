@@ -95,7 +95,8 @@ async function run() {
     label.textContent = "Confirmado";
     statusEl.textContent = "Tudo certo! Abrindo o site…";
     statusEl.classList.add("is-ok");
-    setTimeout(() => location.replace(back), 700);
+    // A verificação aberta no lugar da página inicial: recarregar mantém o destino depois do "#".
+    setTimeout(() => (location.pathname === "/" ? location.reload() : location.replace(back)), 700);
   } catch {
     bar.style.width = "0";
     barWrap.hidden = true;

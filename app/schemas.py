@@ -129,6 +129,15 @@ class PasswordChange(Input):
     new_password: str = Field(min_length=8, max_length=128)
 
 
+class ForgotPassword(Input):
+    email: Email
+
+
+class PasswordResetIn(Input):
+    token: str = Field(min_length=1, max_length=100)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
 class UserOut(Output):
     id: int
     name: str
@@ -221,6 +230,7 @@ class SiteOut(Output):
     event_types: list[str] = list(EVENT_TYPES)
     budgets: list[str] = list(BUDGETS)
     team_url: str | None = None  # "Área da equipe" no rodapé
+    reset_by_email: bool = False  # "Esqueci a senha" manda e-mail; senão, vai pelo WhatsApp
 
 
 class SiteUpdate(Input):
@@ -418,6 +428,7 @@ class MessageOut(Output):
 
 class ClientOut(Output):
     id: int
+    deleted: bool = False
     name: str
     email: str
     phone: str | None

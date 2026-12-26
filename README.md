@@ -32,6 +32,8 @@ servida pela própria API.
   quem pede "menos movimento" no sistema.
 
 **Para os clientes**
+- **Esqueci minha senha** por e-mail (link de 30 minutos, uma vez só) ou, sem e-mail configurado,
+  pelo WhatsApp do buffet. Em *Minha conta*: trocar a senha, baixar os dados e excluir a conta.
 - **Cadastro** com nome, e-mail, telefone/WhatsApp e cidade. Quem clica em *Agendar evento*
   sem conta cria a conta e volta direto para o pedido.
 - **Pedido de orçamento em três etapas** (o evento, detalhes, revisar): tipo de evento em
@@ -94,7 +96,7 @@ servida pela própria API.
 | IP real | Lido do cabeçalho que a Cloudflare do Render preenche (`CF-Connecting-IP`); o `X-Forwarded-For` pode ser forjado pelo visitante e não é usado |
 | Segurança | Senhas com PBKDF2 + sal, JWT que deixa de valer ao trocar a senha, limite de tentativas de login e de troca de senha, cada cliente só vê os próprios pedidos (pedido alheio responde 404), cadastro nunca cria administrador. Limites contra spam: 5 contas por conexão por hora, 5 pedidos por cliente por dia, 30 mensagens a cada 10 min. Envios acima de 12 MB recusados antes de ler. Cabeçalhos: CSP sem script dentro da página, HSTS (produção), Permissions-Policy, COOP, nosniff, frame-ancestors. Bibliotecas de CDN conferidas por hash (SRI). No CI: `pip-audit` (bibliotecas com falhas conhecidas) e `bandit` (padrões perigosos); Dependabot avisa de versões novas |
 | Desempenho | Texto (JS, CSS, JSON) vai comprimido com gzip; scripts e estilos são conferidos por ETag a cada visita e imagens ficam 1 dia no cache do navegador |
-| Qualidade | 151 testes com pytest rodando no SQLite **e no PostgreSQL** a cada push (GitHub Actions), Ruff |
+| Qualidade | 246 testes com pytest rodando no SQLite **e no PostgreSQL** a cada push (GitHub Actions), Ruff |
 | Notificações | Web Push implementado no próprio projeto (RFC 8291 para cifrar, RFC 8292/VAPID para assinar), testado contra o exemplo oficial da RFC. Funciona no Chrome, Edge, Firefox e Safari (no iPhone, com o site adicionado à Tela de Início). A chave do site é gerada e guardada no banco. Só aceita endereços dos serviços de push conhecidos (Google, Mozilla, Apple, Microsoft) |
 | Gestão | Contas em `app/finance.py`, rotas em `/admin/gestao/...` (só a administração). Chart.js (gráficos) e SheetJS (importar .ods / baixar .xlsx) são carregados só nessa aba; a planilha importada é lida no navegador |
 | Hash das bibliotecas | Ao trocar a versão do SheetJS ou do Chart.js em `static/gestao.js`, gere o hash novo: `curl -s URL \| openssl dgst -sha384 -binary \| base64` e coloque como `sha384-...` |
@@ -106,6 +108,9 @@ app/
 ├── models.py         # tabelas: usuários, conteúdo, fotos, eventos, pedidos, mensagens
 ├── schemas.py        # validação de entrada e formato de saída
 ├── images.py         # tratamento das fotos enviadas (Pillow)
+├── agenda.py         # envio do pedido fechado para a Agenda da equipe
+├── recovery.py       # "Esqueci a senha" por e-mail
+├── backup.py         # cópia de segurança do banco (computador e Dropbox)
 ├── routers/          # auth, site, portfolio, quotes, push, gestao
 ├── seed.py           # conta da administração e site de demonstração
 └── static/           # interface (HTML, CSS e JavaScript puro)
@@ -134,12 +139,74 @@ Ao marcar um pedido como **Fechado**, o painel pede horários e quantidade de ga
 sozinho para a Agenda, que avisa a equipe. Se ela estiver desligada, o pedido fecha assim mesmo e
 fica com o envio pendente: use **Enviar para a Agenda** no pedido.
 
-No mesmo computador, rode `./conectar-site.sh` e depois `./ligar-tudo.sh` na pasta da Agenda. Só o
-site, na porta 8001: `./iniciar.sh`. O arquivo `.env` guarda a senha da ligação: não o envie ao
+No mesmo computador, rode `bash conectar-site.sh` e depois `bash ligar-tudo.sh` na pasta da Agenda.
+Só o site, na porta 8001: `bash iniciar.sh`. O arquivo `.env` guarda a senha da ligação: não o envie ao
 GitHub.
 
 O envio é de servidor para servidor (`app/agenda.py`), com `https` obrigatório fora do próprio
 computador e sem seguir redirecionamentos. Cada pedido tem um código único: repetir não duplica.
+
+## Cópia de segurança
+
+O `iniciar.sh` faz uma cópia ao abrir e o sistema faz outra por dia enquanto está ligado. Ficam em
+`backups` (as 14 mais novas) e no Dropbox, em `Backup Brunoise/site` (as 14 mais novas). Fotos
+ficam dentro do banco, então vão junto. O `.env` nunca é copiado. A cópia tem dados pessoais:
+proteja a conta do Dropbox com verificação em duas etapas e não compartilhe a pasta.
+
+A pasta do Dropbox é procurada em `BACKUP_DIR` (no `.env`), depois em `~/.dropbox/info.json` e em
+`~/Dropbox`. Se não for achada, aparece um aviso e o sistema abre mesmo assim. O aplicativo do
+Dropbox precisa estar ligado para a cópia subir para a nuvem.
+
+Para fazer uma cópia a qualquer hora:
+
+```bash
+.venv/bin/python scripts/backup.py
+```
+
+**Restaurar.** Encerre o sistema (Ctrl+C), escolha o arquivo pela data no nome e rode, na pasta do
+projeto, trocando o nome do arquivo:
+
+```bash
+rm -f buffet.db-wal buffet.db-shm buffet.db-journal
+cp "$HOME/Dropbox/Backup Brunoise/site/ARQUIVO.db" buffet.db
+chmod 600 buffet.db
+bash iniciar.sh
+```
+
+Em um computador novo, instale o Dropbox, espere a pasta sincronizar, crie o `.env` de novo (ele não
+está na cópia) e siga os passos acima.
+
+Vale para o banco SQLite deste computador. Com PostgreSQL (hospedagem), use o backup de lá.
+
+Uma conta excluída pelo cliente continua nas cópias antigas até elas serem substituídas. Se restaurar
+uma cópia de antes da exclusão, exclua a conta de novo.
+
+## Esqueci a senha, por e-mail
+
+Sem configurar nada, "Esqueci minha senha" abre o WhatsApp do buffet, e a dona cria uma senha
+provisória em **Clientes**. Para o site mandar o link sozinho, preencha no `.env` (ou no painel da
+hospedagem) e abra o site de novo:
+
+```bash
+PUBLIC_URL=https://seubuffet.com.br
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=seubuffet@gmail.com
+SMTP_PASSWORD=a senha de app
+```
+
+No Gmail, a senha é uma *senha de app*: ative a verificação em duas etapas da conta Google e crie uma
+em <https://myaccount.google.com/apppasswords>. A senha normal da conta não funciona aqui.
+
+- `PUBLIC_URL` precisa abrir no celular do cliente. Com o site só neste computador
+  (`http://127.0.0.1:8001`), o link do e-mail não abre para mais ninguém.
+- O **plano gratuito do Render bloqueia as portas de e-mail** (25, 465 e 587): o e-mail só sai
+  em um plano pago.
+- Para testar, peça a troca na tela de entrar. Se não chegar, o registro do servidor diz o motivo
+  (ex.: `SMTPAuthenticationError` é senha recusada).
+
+O link vale 30 minutos e uma vez só, a senha nova desconecta todos os aparelhos, e a resposta na tela é
+a mesma com ou sem conta (máximo de 3 pedidos por e-mail e 10 por conexão a cada hora).
 
 ## Publicar
 
@@ -171,7 +238,7 @@ exemplo num SQLite interno, que volta ao exemplo sempre que o servidor reinicia.
 | `PUSH_PER_DAY` | Notificações por dia para os clientes (padrão 2; `0` desliga) |
 | `PUSH_START_HOUR`, `PUSH_END_HOUR` | Janela de envio, horário de Brasília (padrão 7 e 19) |
 | `PUSH_SUBJECT` | Contato do site para os serviços de push (`mailto:...`) |
-| `PUBLIC_URL` | Endereço público (`https://seudominio.com.br`) usado nas prévias de link; vazio usa o da requisição |
+| `PUBLIC_URL` | Endereço público (`https://seudominio.com.br`) usado nas prévias de link (vazio usa o da requisição) e no link do e-mail de senha nova (aí é obrigatório) |
 | `IPGUARD_ENABLED` | `false` desliga a barreira por IP (padrão: ligada) |
 | `IPGUARD_COUNTRY_SOURCES`, `IPGUARD_VPN_SOURCES` | Outras fontes para as listas (URLs ou arquivos, separados por vírgula) |
 | `CLIENT_IP_HEADERS` | De onde ler o IP real (padrão `cf-connecting-ip,true-client-ip`). Fora do Render, ajuste para o seu proxy |
@@ -179,7 +246,8 @@ exemplo num SQLite interno, que volta ao exemplo sempre que o servidor reinicia.
 | `INTEGRATION_TOKEN` | Senha da ligação, 32 caracteres ou mais, igual à da Agenda |
 | `AGENDA_PUBLIC_URL` | Endereço do link "Área da equipe" no rodapé (padrão: `AGENDA_URL`) |
 | `VAPID_PRIVATE_KEY` | Opcional: chave das notificações. Sem ela, o site gera uma e guarda no banco |
-
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | E-mail automático de "Esqueci a senha" (veja acima). Exige o `PUBLIC_URL` |
+| `BACKUP_DIR` | Pasta do Dropbox para a cópia de segurança. Vazia: o sistema procura sozinho |
 | `RETENTION_DECLINED_MONTHS` | Meses até apagar pedidos que não fecharam (padrão 12; 0 desliga) |
 | `RETENTION_CLOSED_MONTHS` | Meses até apagar pedidos fechados (padrão 60; 0 desliga) |
 | `RETENTION_IDLE_ACCOUNT_MONTHS` | Meses até apagar contas que nunca pediram orçamento nem comentaram (padrão 24; 0 desliga) |

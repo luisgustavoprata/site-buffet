@@ -34,5 +34,19 @@ services:
         sync: false
       - key: INTEGRATION_TOKEN
         sync: false
+      # "Esqueci a senha" por e-mail (opcional). O plano gratuito bloqueia as portas de e-mail: veja
+      # o README. PUBLIC_URL é o endereço do site que vai no link.
+      - key: PUBLIC_URL
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
       - key: PASSWORD_ITERATIONS
         value: "100000"   # menor custo para a CPU limitada do plano gratuito

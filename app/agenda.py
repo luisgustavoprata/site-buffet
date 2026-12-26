@@ -118,7 +118,7 @@ def _event(quote: Quote) -> dict:
     phone = data.pop("phone")
     return data | {
         "client_name": quote.client.name,
-        "client_email": quote.client.email,
+        "client_email": None if quote.client.deleted else quote.client.email,
         "client_phone": phone,
     }
 

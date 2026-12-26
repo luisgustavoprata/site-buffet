@@ -25,7 +25,7 @@ from fastapi import (
 from sqlalchemy import and_, func, or_, select, true, update
 from sqlalchemy.orm import Session
 
-from app import agenda
+from app import agenda, recovery
 from app.config import Settings
 from app.deps import CurrentUser, OwnerUser, SessionDep, SettingsDep, TodayDep
 from app.models import FinanceEvent, Message, Quote, QuoteStatus, Role, User, utcnow
@@ -44,7 +44,6 @@ from app.schemas import (
     TemporaryPassword,
     Unread,
 )
-from app.security import hash_password
 from app.services import store_upload
 
 router = APIRouter(tags=["Orçamentos"])
@@ -372,6 +371,8 @@ async def send_photo(
 
 
 def _post(db: Session, quote: Quote, user: User, **fields) -> Message:
+    if quote.client.deleted:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Este cliente excluiu a conta.")
     if not user.is_owner:
         _lock_user(db, user)
         _too_many(
@@ -493,7 +494,7 @@ def reset_client_password(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Cliente não encontrado.")
     parts = ["".join(secrets.choice(PASSWORD_ALPHABET) for _ in range(4)) for _ in range(3)]
     password = "-".join(parts)
-    client.password_hash = hash_password(password, settings.password_iterations)
+    recovery.set_password(db, client, password, settings)
     return TemporaryPassword(password=password)
 
 

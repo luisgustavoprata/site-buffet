@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 
 DEV_SECRET_KEY = "chave-de-desenvolvimento-troque-em-producao"
 MIN_TOKEN_LENGTH = 32
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
 def _bool(value: str | None, default: bool) -> bool:
@@ -27,11 +28,10 @@ def check_url(name: str, value: str, *, secret: bool = False) -> str:
     if not value:
         return ""
     parts = urlsplit(value)
-    local = parts.hostname in {"localhost", "127.0.0.1", "::1"}
     if parts.scheme not in {"https", "http"} or not parts.hostname:
         raise RuntimeError(f"{name} precisa ser um endereço completo, ex.: https://...")
-    if secret and parts.scheme == "http" and not local:
-        raise RuntimeError(f"{name} precisa usar https: a senha da ligação vai junto.")
+    if secret and parts.scheme == "http" and parts.hostname not in LOCAL_HOSTS:
+        raise RuntimeError(f"{name} precisa usar https: vai uma senha ou um código junto.")
     if parts.username or parts.query or parts.fragment:
         raise RuntimeError(f"{name} precisa ser só o endereço, sem senha nem parâmetros.")
     return value.rstrip("/")
@@ -63,6 +63,12 @@ class Settings:
     public_url: str = (
         ""  # endereço público do site (links de compartilhamento); vazio usa o da requisição
     )
+    # E-mail automático de "Esqueci a senha". Sem SMTP_HOST, o pedido segue pelo WhatsApp.
+    smtp_host: str = ""
+    smtp_port: int = 587  # 465 já começa cifrada; nas outras, STARTTLS obrigatório
+    smtp_user: str = ""
+    smtp_password: str = field(default="", repr=False)
+    smtp_from: str = ""  # quem aparece como remetente; vazio usa o SMTP_USER
     # Prazos de retenção, em meses (0 desliga a regra). Veja a política de privacidade.
     retention_declined_months: int = 12  # pedidos que não fecharam
     reminder_days: int = 3  # lembra o cliente de uma proposta sem resposta (0 desliga)
@@ -87,11 +93,25 @@ class Settings:
     def agenda_enabled(self) -> bool:
         return bool(self.agenda_url and self.integration_token)
 
+    @property
+    def reset_by_email(self) -> bool:
+        return bool(self.smtp_host)
+
     @classmethod
     def from_env(cls) -> "Settings":
         env = os.environ
         agenda_url = check_url("AGENDA_URL", (env.get("AGENDA_URL") or "").strip(), secret=True)
         public_url = check_url("AGENDA_PUBLIC_URL", (env.get("AGENDA_PUBLIC_URL") or "").strip())
+        smtp_host = (env.get("SMTP_HOST") or "").strip()
+        smtp_user = (env.get("SMTP_USER") or "").strip()
+        smtp_from = (env.get("SMTP_FROM") or "").strip() or smtp_user
+        site_url = (env.get("PUBLIC_URL") or "").strip().rstrip("/")
+        if smtp_host:  # o link do e-mail leva um código: endereço conferido, e nunca adivinhado
+            site_url = check_url("PUBLIC_URL", site_url, secret=True)
+            if not site_url:
+                raise RuntimeError("Com SMTP_HOST, defina também o PUBLIC_URL (endereço do site).")
+            if smtp_from.count("@") != 1:
+                raise RuntimeError("SMTP_FROM precisa ser um e-mail, ex.: contato@seubuffet.com.br")
         settings = cls(
             database_url=normalize_database_url(env.get("DATABASE_URL") or cls.database_url),
             secret_key=env.get("SECRET_KEY") or DEV_SECRET_KEY,
@@ -110,7 +130,12 @@ class Settings:
             push_start_hour=int(env.get("PUSH_START_HOUR") or cls.push_start_hour),
             push_end_hour=int(env.get("PUSH_END_HOUR") or cls.push_end_hour),
             push_scheduler=_bool(env.get("PUSH_SCHEDULER"), True),
-            public_url=(env.get("PUBLIC_URL") or "").rstrip("/"),
+            public_url=site_url,
+            smtp_host=smtp_host,
+            smtp_port=int(env.get("SMTP_PORT") or cls.smtp_port),
+            smtp_user=smtp_user,
+            smtp_password=env.get("SMTP_PASSWORD") or "",
+            smtp_from=smtp_from,
             retention_declined_months=int(env.get("RETENTION_DECLINED_MONTHS") or 12),
             reminder_days=int(env.get("REMINDER_DAYS") or 3),
             retention_closed_months=int(env.get("RETENTION_CLOSED_MONTHS") or 60),

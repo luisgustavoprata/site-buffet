@@ -48,7 +48,9 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else ""
 
 
-SessionDep = Annotated[Session, Depends(get_db)]
+# scope="function": grava antes de responder. No padrão do FastAPI, a resposta "deu certo" sairia
+# antes do commit, e uma falha ao gravar passaria despercebida.
+SessionDep = Annotated[Session, Depends(get_db, scope="function")]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 TodayDep = Annotated[date, Depends(get_today)]
 

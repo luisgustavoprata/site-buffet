@@ -34,6 +34,8 @@ def as_utc(value: datetime) -> datetime:
 class Role(enum.StrEnum):
     OWNER = "owner"  # a dona do buffet: edita o site e responde os orçamentos
     CLIENT = "client"  # quem se cadastra para pedir orçamento
+    # Excluiu a conta: sobra a linha, sem dados pessoais, para o pedido fechado ter de quem ser.
+    DELETED = "deleted"
 
 
 class QuoteStatus(enum.StrEnum):
@@ -70,6 +72,21 @@ class User(Base):
     @property
     def is_owner(self) -> bool:
         return self.role == Role.OWNER
+
+    @property
+    def deleted(self) -> bool:
+        return self.role == Role.DELETED
+
+
+class PasswordReset(Base):
+    """Link de "Esqueci a senha" ainda não usado (app/recovery.py): o código só existe no e-mail."""
+
+    __tablename__ = "password_resets"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Image(Base):

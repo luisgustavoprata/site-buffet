@@ -26,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import sessionmaker
 
-from app import errors, webpush
+from app import backup, errors, webpush
 from app.config import Settings
 from app.database import Base, add_missing_columns, make_engine
 from app.deps import client_ip, get_today
@@ -141,6 +141,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 remove_demo_accounts(db, settings)
             delete_orphan_images(db)  # o servidor reinicia com frequência no plano gratuito
         tasks = [asyncio.create_task(retention_loop())] if not settings.seed_demo else []
+        tasks.append(asyncio.create_task(backup.daily(settings.database_url)))
         if settings.push_scheduler:
             tasks.append(asyncio.create_task(push_loop()))
         if settings.ipguard_enabled and settings.ipguard_refresh:
@@ -219,7 +220,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = engine
     app.state.session_factory = session_factory
     app.state.login_limiter = AttemptLimiter(settings.login_window_seconds)
-    app.state.register_limiter = AttemptLimiter(3600)
+    app.state.hourly_limiter = AttemptLimiter(3600)  # cadastros e pedidos de nova senha
     app.state.ipguard = IpGuard(settings.secret_key)
     app.state.ipguard.load_bundled()  # cópia da lista do Brasil, até baixar a atualizada
     app.state.push_sender = webpush.send  # os testes trocam por um envio de mentira

@@ -84,8 +84,8 @@ class Api:
         self.register(email=email, name=name)
         return self.token_headers(email)
 
-    def token_headers(self, email) -> dict:
-        response = self.login(email)
+    def token_headers(self, email, password=PASSWORD) -> dict:
+        response = self.login(email, password)
         assert response.status_code == 200, response.json()
         return {"Authorization": f"Bearer {response.json()['access_token']}"}
 

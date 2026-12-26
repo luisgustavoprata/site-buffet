@@ -1,5 +1,6 @@
 """LGPD: aceite dos termos, exportação e exclusão de dados e prazos de retenção."""
 
+import secrets
 from datetime import timedelta
 
 from sqlalchemy import delete, func, select
@@ -11,6 +12,7 @@ from app.models import (
     EventLike,
     Image,
     Message,
+    PasswordReset,
     PushDevice,
     Quote,
     QuoteStatus,
@@ -20,7 +22,7 @@ from app.models import (
 )
 
 # Mude a data quando os termos ou a política mudarem de verdade: o aceite guarda esta versão.
-TERMS_VERSION = "2026-12-15"
+TERMS_VERSION = "2026-12-26"
 
 
 def export_user(db: Session, user: User) -> dict:
@@ -72,30 +74,58 @@ def export_user(db: Session, user: User) -> dict:
     }
 
 
-def delete_quotes(db: Session, quotes: list[Quote]) -> None:
-    """Apaga pedidos, conversas e as fotos enviadas nelas."""
-    ids = [q.id for q in quotes]
-    if not ids:
-        return
+def _delete_messages(db: Session, ids: list[int]) -> None:
     images = list(
         db.scalars(
             select(Message.image_id).where(Message.quote_id.in_(ids), Message.image_id.is_not(None))
         )
     )
-    for quote in quotes:
-        db.delete(quote)  # as mensagens saem junto (cascade)
-    db.flush()
+    db.execute(delete(Message).where(Message.quote_id.in_(ids)))
     if images:
         db.execute(delete(Image).where(Image.id.in_(images)))
 
 
+def delete_quotes(db: Session, quotes: list[Quote]) -> None:
+    """Apaga pedidos, conversas e as fotos enviadas nelas."""
+    if not quotes:
+        return
+    _delete_messages(db, [q.id for q in quotes])
+    for quote in quotes:
+        db.delete(quote)
+    db.flush()
+
+
 def delete_user(db: Session, user: User) -> None:
-    """Exclui a conta e o que ela criou. Os lançamentos financeiros do buffet (valores e
-    nome do evento) ficam: a contabilidade os exige por prazo legal."""
-    delete_quotes(db, list(db.scalars(select(Quote).where(Quote.client_id == user.id))))
-    for model in (EventComment, EventLike, PushDevice):
+    """Exclui a conta e o que ela criou. O pedido fechado fica anonimizado: é o registro do evento.
+    Os lançamentos financeiros do buffet (valores e nome do evento) ficam: a contabilidade os exige
+    por prazo legal."""
+    # A trava segura um pedido que a administração esteja fechando neste instante.
+    mine = select(Quote).where(Quote.client_id == user.id).with_for_update(of=Quote)
+    kept, gone = [], []
+    for quote in db.scalars(mine):
+        # O cancelamento que a Agenda ainda não recebeu também fica, para o buffet reenviar.
+        keep = quote.status == QuoteStatus.CLOSED or quote.agenda_state == "pending"
+        (kept if keep else gone).append(quote)
+    delete_quotes(db, gone)
+    for model in (EventComment, EventLike, PushDevice, PasswordReset):
         db.execute(delete(model).where(model.user_id == user.id))
-    db.delete(user)
+    if not kept:
+        db.delete(user)
+        db.flush()
+        return
+    _delete_messages(db, [q.id for q in kept])
+    for quote in kept:
+        quote.location = quote.details = ""
+        quote.agenda_data = quote.agenda_note = None
+        if quote.status != QuoteStatus.CLOSED:
+            quote.status = QuoteStatus.DECLINED
+        elif quote.agenda_state == "pending":
+            quote.agenda_state = None  # não há mais o que reenviar: a dona preenche de novo
+    user.role, user.password_hash = Role.DELETED, ""  # "" não é o hash de senha nenhuma
+    user.name, user.phone, user.city = "Conta excluída", None, None
+    user.email = f"{secrets.token_hex(16)}@conta.invalid"
+    user.marketing_consent = False
+    user.terms_accepted_at = user.terms_version = user.marketing_consent_at = None
     db.flush()
 
 
@@ -139,4 +169,6 @@ def purge_expired(db: Session, settings: Settings) -> dict:
         for user in list(idle):
             delete_user(db, user)
             counts["contas_sem_uso"] += 1
+    # Conta já excluída cujo último pedido fechado venceu o prazo: não sobra mais nada dela.
+    db.execute(delete(User).where(User.role == Role.DELETED, ~User.id.in_(select(Quote.client_id))))
     return counts

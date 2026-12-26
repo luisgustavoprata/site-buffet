@@ -2,11 +2,11 @@
 
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.legal import TERMS_VERSION, purge_expired
-from app.models import Message, Quote, QuoteStatus, User, utcnow
-from tests.conftest import PASSWORD
+from app.models import Image, Message, Quote, QuoteStatus, Role, User, utcnow
+from tests.conftest import PASSWORD, png_bytes
 
 
 def quote_payload():
@@ -47,10 +47,9 @@ def test_export_has_the_quotes_and_messages(client, ana):
 
 def test_delete_account_needs_the_password_and_removes_everything(app, client, ana, owner):
     client.post("/quotes", json=quote_payload(), headers=ana)
-    assert (
-        client.post("/auth/me/delete", json={"password": "errada123"}, headers=ana).status_code
-        == 401
-    )
+    wrong = client.post("/auth/me/delete", json={"password": "errada123"}, headers=ana)
+    assert wrong.status_code == 400  # 401 faria o site achar que a sessão venceu e sair da conta
+    assert client.get("/auth/me", headers=ana).status_code == 200
     assert (
         client.post("/auth/me/delete", json={"password": PASSWORD}, headers=ana).status_code == 204
     )
@@ -91,3 +90,51 @@ def test_site_exposes_the_company_identification(client, owner):
 def test_security_headers_do_not_allow_third_party_fonts(client):
     csp = client.get("/site").headers["content-security-policy"]
     assert "googleapis" not in csp and "gstatic" not in csp
+
+
+def test_guessing_the_password_to_delete_is_limited(client, ana):
+    codes = [
+        client.post("/auth/me/delete", json={"password": "chute"}, headers=ana).status_code
+        for _ in range(6)
+    ]
+    assert codes == [400] * 5 + [429]
+
+
+def test_a_closed_quote_survives_without_personal_data(app, client, api, ana, owner):
+    closed, talking = api.quote(ana, details="Mesa no jardim da Ana"), api.quote(ana)
+    client.patch(f"/admin/quotes/{closed['id']}", json={"status": "fechado"}, headers=owner)
+    api.say(ana, closed["id"], "Meu CPF é 123")
+    photo = {"file": ("f.png", png_bytes(), "image/png")}
+    client.post(f"/quotes/{closed['id']}/photos", files=photo, headers=ana)
+    before = client.get(f"/quotes/{closed['id']}", headers=owner).json()
+
+    gone = client.post("/auth/me/delete", json={"password": PASSWORD}, headers=ana)
+    assert gone.status_code == 204
+    assert client.get("/auth/me", headers=ana).status_code == 401
+    assert api.login("ana@exemplo.com").status_code == 401
+    after = client.get(f"/quotes/{closed['id']}", headers=owner).json()
+    for field in ("event_type", "event_date", "guests", "budget", "status"):
+        assert after[field] == before[field]
+    assert after["client"]["deleted"] is True and after["messages"] == []
+    text = str(after)
+    for personal in ("Ana Souza", "ana@", "98765", "Campinas", "Valinhos", "jardim", "CPF"):
+        assert personal not in text
+    assert client.get(f"/quotes/{talking['id']}", headers=owner).status_code == 404
+    assert client.get("/admin/clients", headers=owner).json() == []
+    with app.state.session_factory() as db:
+        assert db.scalar(select(func.count(Image.id)).where(Image.access_key.is_not(None))) == 0
+
+    say = client.post(f"/quotes/{closed['id']}/messages", json={"body": "Oi"}, headers=owner)
+    assert say.status_code == 409  # não há mais quem leia
+    assert api.register().status_code == 201  # o e-mail volta a ficar livre
+
+
+def test_a_deleted_account_leaves_when_its_last_quote_expires(app, client, api, ana, owner):
+    quote = api.quote(ana)
+    client.patch(f"/admin/quotes/{quote['id']}", json={"status": "fechado"}, headers=owner)
+    client.post("/auth/me/delete", json={"password": PASSWORD}, headers=ana)
+    with app.state.session_factory.begin() as db:
+        db.get(Quote, quote["id"]).last_message_at = utcnow() - timedelta(days=30 * 61)
+        assert purge_expired(db, app.state.settings)["pedidos_antigos"] == 1
+    with app.state.session_factory() as db:
+        assert [u.role for u in db.scalars(select(User))] == [Role.OWNER]

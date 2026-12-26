@@ -22,14 +22,18 @@ if [[ ! -f .env ]]; then
 fi
 
 # Lê o .env sem executá-lo. O que já estiver definido no terminal tem prioridade.
-while IFS='=' read -r name value || [[ -n $name ]]; do
-    value=${value%$'\r'}
-    [[ $name =~ ^[A-Z_][A-Z0-9_]*$ ]] || continue
+while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%$'\r'}
+    name=${line%%=*} value=${line#*=}
+    [[ $line == *=* && $name =~ ^[A-Z_][A-Z0-9_]*$ ]] || continue
     [[ -n ${!name:-} ]] || export "$name=$value"
 done <.env
 
 # Sem a conta da dona no .env, valem as contas de exemplo (só preenche um banco vazio).
 [[ -n ${OWNER_EMAIL:-} ]] || export SEED_DEMO=${SEED_DEMO:-true}
+
+# Antes de abrir (e de atualizar o banco). Falha no backup não impede o site de abrir.
+"$python" scripts/backup.py || echo "Aviso: o site vai abrir sem cópia nova."
 
 port=${PORT:-8001}
 url="http://127.0.0.1:$port"
