@@ -24,6 +24,11 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 RECORD_SIZE = 4096
 
+
+class PayloadTooLarge(ValueError):
+    pass
+
+
 # Só estes serviços recebem envios: impede que alguém cadastre um endereço qualquer e faça o
 # servidor do buffet mandar requisições para lá.
 PUSH_SERVICE_HOSTS = (
@@ -93,7 +98,7 @@ def encrypt(
     cek = _hkdf(salt, b"Content-Encoding: aes128gcm\x00", 16, ikm)
     nonce = _hkdf(salt, b"Content-Encoding: nonce\x00", 12, ikm)
     if len(plaintext) + 1 + 16 > RECORD_SIZE - 86:
-        raise ValueError("Mensagem grande demais para uma notificação.")
+        raise PayloadTooLarge("Mensagem grande demais para uma notificação.")
     ciphertext = AESGCM(cek).encrypt(nonce, plaintext + b"\x02", None)  # 0x02: último bloco
     header = salt + RECORD_SIZE.to_bytes(4, "big") + bytes([len(as_public)]) + as_public
     return header + ciphertext
@@ -146,11 +151,19 @@ def send(device: Device, payload: dict, vapid: Vapid, ttl: int = 12 * 3600) -> i
     """Envia e devolve o código HTTP do serviço de push (201 = aceito; 404/410 = desativado)."""
     if not is_push_service(device.endpoint):
         return 410  # endereço que não é de um serviço de push: tratado como desativado
-    body = encrypt(
-        json.dumps(payload, ensure_ascii=False).encode(),
-        unb64url(device.p256dh),
-        unb64url(device.auth),
-    )
+    # Avisos da conversa saem com urgência normal; as mensagens programadas, baixa.
+    urgency = payload.get("urgency", "low")
+    content = {k: v for k, v in payload.items() if k != "urgency"}
+    try:
+        body = encrypt(
+            json.dumps(content, ensure_ascii=False).encode(),
+            unb64url(device.p256dh),
+            unb64url(device.auth),
+        )
+    except PayloadTooLarge:
+        return 413  # a mensagem é que é grande: o aparelho continua cadastrado
+    except ValueError:
+        return 410  # chave inválida: tratada como desativada, sem derrubar o envio dos outros
     request = urllib.request.Request(
         device.endpoint,
         data=body,
@@ -160,11 +173,12 @@ def send(device: Device, payload: dict, vapid: Vapid, ttl: int = 12 * 3600) -> i
             "Content-Encoding": "aes128gcm",
             "Content-Type": "application/octet-stream",
             "TTL": str(ttl),
-            "Urgency": "low",
+            "Urgency": urgency,
         },
     )
     try:
-        with _opener.open(request, timeout=10) as response:
+        # Só endereços https de serviços de push conhecidos (is_push_service, acima).
+        with _opener.open(request, timeout=10) as response:  # nosec B310
             return response.status
     except urllib.error.HTTPError as exc:
         return exc.code

@@ -4,9 +4,10 @@ import random
 from datetime import timedelta
 from zoneinfo import ZoneInfo
 
+from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 
 from app.deps import CurrentUser, OwnerUser, SessionDep, SettingsDep
 from app.models import PushDevice, PushPlan, Role, User, as_utc, utcnow
@@ -23,7 +24,7 @@ from app.notifications import (
 from app.schemas import ErrorResponse
 from app.webpush import is_push_service, unb64url
 
-MAX_DEVICES = 10  # por pessoa: aparelhos inventados não atrasam o aviso dos outros
+MAX_DEVICES_PER_USER = 10  # celular, notebook, tablet… com folga
 
 router = APIRouter(tags=["Notificações"])
 
@@ -46,8 +47,12 @@ class DeviceKeys(BaseModel):
             raw = unb64url(value)
         except ValueError:
             raw = b""
-        if len(raw) != 65 or raw[0] != 4:
+        if len(raw) != 65 or raw[0] != 4:  # só o formato não comprimido
             raise ValueError("Chave do navegador inválida.")
+        try:
+            ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), raw)  # ponto na curva
+        except ValueError:
+            raise ValueError("Chave do navegador inválida.") from None
         return value
 
     @field_validator("auth")
@@ -121,6 +126,11 @@ def push_config(db: SessionDep, settings: SettingsDep) -> PushConfig:
 def add_device(data: DeviceIn, db: SessionDep, user: CurrentUser) -> dict:
     device = db.scalar(select(PushDevice).where(PushDevice.endpoint == data.endpoint))
     if device is None:
+        total = db.scalar(select(func.count(PushDevice.id)).where(PushDevice.user_id == user.id))
+        if (total or 0) >= MAX_DEVICES_PER_USER:
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS, "Aparelhos demais com avisos ativos."
+            )
         device = PushDevice(endpoint=data.endpoint)
         db.add(device)
     # O mesmo navegador pode trocar de conta: fica com quem ativou por último.
@@ -128,9 +138,6 @@ def add_device(data: DeviceIn, db: SessionDep, user: CurrentUser) -> dict:
     device.p256dh = data.keys.p256dh
     device.auth = data.keys.auth
     db.flush()
-    newest = select(PushDevice.id).where(PushDevice.user_id == user.id)
-    newest = newest.order_by(PushDevice.id.desc())
-    db.execute(delete(PushDevice).where(PushDevice.id.in_(newest.offset(MAX_DEVICES))))
     return {"active": True}
 
 

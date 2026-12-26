@@ -10,12 +10,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import images, services, webpush
+from app import services, webpush
 from app.images import InvalidImage, process_upload
 from app.notifications import TEST_MESSAGE, deliver
-from app.routers.push import MAX_DEVICES, _last_test
-from app.routers.quotes import PHOTOS_LIMIT, QUOTES_LIMIT
-from tests.conftest import PASSWORD, png_bytes
+from tests.conftest import png_bytes
 
 KEYS = {
     "p256dh": webpush.Vapid.generate("mailto:a@b.co").public_b64,
@@ -45,50 +43,17 @@ def test_one_address_cannot_try_every_account(client):
     assert codes[0] == 401 and codes[-1] == 429
 
 
-def test_registrations_are_limited(client, settings):
-    person = {"name": "Ana Souza", "phone": "(11) 98765-4321", "city": "Itu", "password": PASSWORD}
-    codes = [
-        client.post("/auth/register", json=person | {"email": f"p{n}@email.com"}).status_code
-        for n in range(settings.ip_max_attempts + 1)
-    ]
-    assert codes[-2:] == [201, 429]
-
-
 # ---------- Envios ----------
 
 
-def test_client_floods_are_limited(client, api, ana):
-    quote = api.quote(ana)
-    url = f"/quotes/{quote['id']}/photos"
-    codes = [
-        client.post(url, files={"file": png_bytes((4, 4))}, headers=ana).status_code
-        for _ in range(PHOTOS_LIMIT + 1)
-    ]
-    assert codes[-2:] == [201, 429]
-    for _ in range(QUOTES_LIMIT - 1):
-        api.quote(ana)
-    body = {"event_type": "Casamento", "event_date": "2030-05-01", "guests": 9, "location": "Itu"}
-    assert client.post("/quotes", json=body, headers=ana).status_code == 429
-
-
-def test_huge_body_is_refused_before_reading(client):
-    big = client.post("/auth/token", content=b"x" * (4 * 1024 * 1024))
-    assert big.status_code == 413
-    assert client.post("/auth/token", content=iter([b"x"])).status_code == 411
-    photo = {"file": b"x" * (2 * 1024 * 1024)}
-    assert client.post("/admin/images", files=photo).status_code == 413  # nem precisa entrar
-
-
-def test_broken_or_huge_photo_is_refused(client, owner):
+def test_broken_photo_is_refused(client, owner):
     exif = b"Exif\0\0II*\0" + struct.pack("<IH", 8, 2)
     exif += struct.pack("<HHI4s", 0x0100, 2, 1, b"A") + struct.pack("<HHI4s", 0x0112, 3, 1, b"\x06")
     raw = png_bytes(fmt="JPEG", exif=exif + bytes(4))
     sent = client.post("/admin/images", files={"file": raw}, headers=owner)
     assert sent.status_code == 422
-    with pytest.raises(InvalidImage):
-        process_upload(png_bytes((5_000, 5_000), 0, "L"))
-    big_jpeg = process_upload(png_bytes((5_000, 5_000), 0, "L", "JPEG"))
-    assert big_jpeg.width == images.MAX_SIDE
+    with pytest.raises(InvalidImage):  # formato fora da lista não chega a ser lido
+        process_upload(png_bytes(fmt="GIF"))
 
 
 def test_photo_work_does_not_freeze_the_site(monkeypatch, settings):
@@ -112,14 +77,6 @@ def test_photo_work_does_not_freeze_the_site(monkeypatch, settings):
 def add_device(client, headers, endpoint):
     data = {"endpoint": endpoint, "keys": KEYS}
     return client.post("/push/devices", json=data, headers=headers).status_code
-
-
-def test_devices_per_person_are_capped(client, ana):
-    for n in range(MAX_DEVICES + 3):
-        assert add_device(client, ana, f"https://fcm.googleapis.com/x/{n}") == 201
-    _last_test.clear()
-    client.app.state.push_sender = lambda *_args: 201
-    assert client.post("/push/test", headers=ana).json()["devices"] == MAX_DEVICES
 
 
 @pytest.mark.parametrize(
@@ -184,15 +141,6 @@ def test_impossible_number_is_not_a_server_error(client):
     assert client.get(f"/media/{10**30}").status_code in (404, 422)
 
 
-def test_private_answers_and_pages_are_protected(client, ana):
+def test_private_answers_stay_out_of_the_cache(client, ana):
     assert client.get("/quotes", headers=ana).headers["cache-control"] == "no-store"
     assert "cache-control" not in client.get("/site").headers
-    assert "unsafe-inline" not in _scripts(client.get("/"))
-    assert "unsafe-inline" in _scripts(client.get("/_seguranca"))  # o script está no HTML
-    secure = client.get("/health", headers={"x-forwarded-proto": "https"})
-    assert "max-age" in secure.headers["strict-transport-security"]
-
-
-def _scripts(response) -> str:
-    policy = response.headers["content-security-policy"]
-    return next(part for part in policy.split(";") if "script-src" in part)

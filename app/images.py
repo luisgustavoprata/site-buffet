@@ -14,14 +14,11 @@ from PIL import ImageOps
 
 MAX_SIDE = 1920  # lado maior, em pixels: nítido em telas grandes, leve no celular
 QUALITY = 82
-ALLOWED_FORMATS = ("JPEG", "PNG", "WEBP")
-# Recusa "bombas" de descompressão antes de abrir os pixels. O JPEG já abre reduzido; os outros
-# formatos ocupam a memória inteira.
-MAX_JPEG_PIXELS = 60_000_000
-MAX_PIXELS = 20_000_000
+ALLOWED_FORMATS = ("JPEG", "PNG", "WEBP")  # o JPEG inclui o MPO de algumas câmeras de celular
+PILImage.MAX_IMAGE_PIXELS = 25_000_000  # recusa "bombas" de descompressão
 
-# Uma imagem por vez, fora da fila de pedidos: o site não trava nem soma gigabytes de memória.
-worker = ThreadPoolExecutor(1, thread_name_prefix="imagem")
+# Uma foto por vez, fora da fila de pedidos: várias juntas não somam gigabytes de memória.
+worker = ThreadPoolExecutor(1, thread_name_prefix="foto")
 
 
 class InvalidImage(ValueError):
@@ -39,11 +36,12 @@ class ProcessedImage:
 def process_upload(raw: bytes) -> ProcessedImage:
     try:
         with PILImage.open(io.BytesIO(raw), formats=ALLOWED_FORMATS) as source:
-            is_jpeg = source.format in ("JPEG", "MPO")  # MPO: o JPEG duplo de alguns celulares
-            if source.width * source.height > (MAX_JPEG_PIXELS if is_jpeg else MAX_PIXELS):
-                raise InvalidImage("Esta foto tem resolução alta demais. Envie uma versão menor.")
-            source.thumbnail((MAX_SIDE, MAX_SIDE), PILImage.Resampling.LANCZOS)
+            if (
+                source.width * source.height > PILImage.MAX_IMAGE_PIXELS
+            ):  # o Pillow só barra acima do dobro
+                raise InvalidImage("Esta foto é grande demais. Reduza o tamanho e tente de novo.")
             image = ImageOps.exif_transpose(source)  # foto de celular "deitada" fica em pé
+            image.thumbnail((MAX_SIDE, MAX_SIDE), PILImage.Resampling.LANCZOS)
             keeps_transparency = image.mode in ("RGBA", "LA") or "transparency" in image.info
             output = io.BytesIO()
             if keeps_transparency:

@@ -212,6 +212,77 @@ def test_conversation_photo_rules(api, client, ana, owner):
     assert response.status_code in (404, 422)
 
 
+def test_clients_cannot_flood_quotes_or_messages(api, ana, owner):
+    for _ in range(5):
+        quote = api.quote(ana)
+    response = api.client.post(
+        "/quotes",
+        json={
+            "event_type": "Casamento",
+            "event_date": "2030-03-20",
+            "guests": 10,
+            "location": "Salão",
+        },
+        headers=ana,
+    )
+    assert response.status_code == 429
+    for n in range(30):
+        api.say(ana, quote["id"], f"oi {n}")
+    flood = api.client.post(f"/quotes/{quote['id']}/messages", json={"body": "mais"}, headers=ana)
+    assert flood.status_code == 429
+    api.say(owner, quote["id"], "A administração responde sem limite")
+
+
+def test_photo_limit_per_hour(api, client, ana, owner):
+    from app.routers import quotes as q
+
+    quote = api.quote(ana)
+    url = f"/quotes/{quote['id']}/photos"
+
+    def photo(headers):
+        return client.post(
+            url, files={"file": ("p.png", png_bytes(), "image/png")}, headers=headers
+        )
+
+    for _ in range(q.PHOTOS_PER_HOUR):
+        assert photo(ana).status_code == 201
+    assert photo(ana).status_code == 429
+    assert photo(owner).status_code == 201  # a administração não tem o limite
+
+
+def test_photo_over_the_pixel_limit_is_refused(api, client, ana, monkeypatch):
+    from app import images
+
+    monkeypatch.setattr(images.PILImage, "MAX_IMAGE_PIXELS", 100)  # PNG de 11x11 = 121 px
+    quote = api.quote(ana)
+    big = client.post(
+        f"/quotes/{quote['id']}/photos",
+        files={"file": ("p.png", png_bytes((11, 11)), "image/png")},
+        headers=ana,
+    )
+    assert big.status_code == 422
+
+
+def test_parallel_requests_cannot_bypass_the_daily_quote_limit(client, ana):
+    """Rajada de pedidos simultâneos: o limite diário vale mesmo sem esperar a resposta anterior."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    body = {
+        "event_type": "Casamento",
+        "event_date": "2030-03-20",
+        "guests": 10,
+        "location": "Salão",
+    }
+
+    def send(_):
+        return client.post("/quotes", json=body, headers=ana).status_code
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        codes = list(pool.map(send, range(12)))
+    assert codes.count(201) == 5, codes
+    assert codes.count(429) == 7, codes
+
+
 def test_closing_without_the_agenda_connected(client, api, ana, owner):
     quote = api.quote(ana)
     url = f"/admin/quotes/{quote['id']}"

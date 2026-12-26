@@ -7,7 +7,7 @@
  * 5. Entrar, cadastro e pedido de orçamento
  * 6. Área do cliente e conversa
  * 7. Painel da administração
- *    (a aba Resultados, que lê a planilha do buffet, fica em resultados.js)
+ *    (a aba Gestão: estoque, eventos, despesas, DRE e precificação, fica em gestao.js)
  */
 "use strict";
 
@@ -42,6 +42,9 @@ function fill(el, ...children) {
 }
 
 const ICONS = {
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff: '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   left: '<path d="M15 5l-7 7 7 7"/>',
@@ -136,7 +139,8 @@ function whatsappLink(phone) {
 function toast(message, kind = "info") {
   const el = h("div", { class: `toast${kind === "error" ? " toast--error" : ""}`, role: kind === "error" ? "alert" : "status" }, message);
   document.getElementById("toasts").append(el);
-  setTimeout(() => el.remove(), 4200);
+  setTimeout(() => el.classList.add("is-out"), 4000);
+  setTimeout(() => el.remove(), 4220);
 }
 
 const loading = () => h("div", { class: "loading", role: "status" }, h("div", { class: "spinner", "aria-label": "Carregando" }));
@@ -313,8 +317,13 @@ const api = {
       }
       if (response.status === 401 && token && path !== "/auth/token") {
         session.clear();
-        toast("Sua sessão expirou. Entre novamente.", "error");
-        go(`/entrar?volta=${encodeURIComponent(currentPath())}`);
+        if (needsLogin(currentPath())) {
+          toast("Sua sessão expirou. Entre novamente.", "error");
+          go(`/entrar?volta=${encodeURIComponent(currentPath())}`);
+        } else if (state.site && !document.querySelector("main form")) {
+          render(); // página aberta a todos: continua nela, só sem a conta no topo
+          // (com um formulário na tela, nada é redesenhado: o que a pessoa digitou fica)
+        }
       }
       const message = typeof data.detail === "string" ? data.detail
         : response.status === 413 ? "Arquivo grande demais." : "Não foi possível concluir. Tente de novo.";
@@ -409,6 +418,8 @@ setInterval(() => {
 
 const root = () => document.getElementById("root");
 const currentPath = () => location.hash.replace(/^#/, "") || "/";
+/** Páginas que só abrem com a conta (as outras seguem abertas quando o login vence). */
+const needsLogin = (path) => /^\/(conta|painel|orcamento)(\/|\?|$)/.test(path);
 const go = (path) => {
   if (currentPath() === path) render();
   else location.hash = `#${path}`;
@@ -425,13 +436,14 @@ function brandLogo(name = "") {
     h("img", { class: "brand__dark", src: "/static/marca-escura.png", alt: "", width: 221, height: 75 }));
 }
 
-function header({ over = false } = {}) {
+function header({ over = false, minimal = false } = {}) {
   const site = state.site;
   const bar = h("header", { class: `topbar${over ? " topbar--over" : ""}` });
   const nav = h("nav", { class: "nav", "aria-label": "Principal" },
     h("a", { href: "#/" }, "Início"),
     h("a", { href: "#/sobre" }, "Sobre"),
     h("a", { href: "#/historia" }, "Nossa história"),
+    h("a", { href: "#/cardapio" }, "Cardápio"),
     h("a", { href: "#/portfolio" }, "Portfólio"),
     h("a", { href: "#/contato" }, "Contato"));
   nav.addEventListener("click", () => bar.classList.remove("is-open"));
@@ -456,7 +468,8 @@ function header({ over = false } = {}) {
         e.currentTarget.setAttribute("aria-expanded", String(open));
       },
     }, icon("menu")),
-    h("div", { class: "topbar__actions" },
+    // Na tela de entrar, os botões de entrar e agendar do topo só repetiriam a página.
+    !minimal && h("div", { class: "topbar__actions" },
       account,
       !isOwner() && h("a", { class: "btn btn--primary btn--small", href: "#/orcamento" }, "Agendar evento"))));
 
@@ -477,27 +490,61 @@ function footer() {
           h("a", { class: "brand brand--logo", href: "#/", "aria-label": `${s.business_name}, início` },
             h("img", { src: "/static/marca-escura.png", alt: s.business_name, width: 221, height: 75 })),
           h("p", { style: "max-width:42ch" }, s.tagline)),
-        (s.phone || s.email || s.instagram || s.city) && h("div", null, h("h4", null, "Contato"),
+        h("div", null, h("h3", null, "Contato"),
           h("ul", null,
+            !(s.phone || s.email || s.instagram || s.city) && h("li", null, h("a", { href: "#/orcamento" }, "Peça um orçamento e respondemos por aqui")),
             s.phone && h("li", null, wa ? h("a", { href: wa, target: "_blank", rel: "noopener" }, s.phone) : s.phone),
             s.email && h("li", null, h("a", { href: `mailto:${s.email}` }, s.email)),
             s.instagram && h("li", null, h("a", { href: `https://instagram.com/${encodeURIComponent(s.instagram)}`, target: "_blank", rel: "noopener" }, `@${s.instagram}`)),
             s.city && h("li", null, s.city))),
-        h("div", null, h("h4", null, "Navegue"),
+        h("div", null, h("h3", null, "Navegue"),
           h("ul", null,
             h("li", null, h("a", { href: "#/portfolio" }, "Portfólio")),
             h("li", null, h("a", { href: "#/orcamento" }, "Pedir orçamento")),
             s.team_url && h("li", null, h("a", { href: s.team_url, target: "_blank", rel: "noopener" }, "Área da equipe")),
             h("li", null, h("a", { href: state.user ? (isOwner() ? "#/painel" : "#/conta") : "#/entrar" }, state.user ? "Minha área" : "Entrar"))))),
       h("div", { class: "footer__bottom" },
-        h("span", null, `© ${new Date().getFullYear()} ${s.business_name}`),
-        h("a", { href: "/docs" }, "API do site"))));
+        h("span", null, `© ${new Date().getFullYear()} ${s.legal_name || s.business_name}${s.cnpj ? ` · CNPJ ${s.cnpj}` : ""}${s.address ? ` · ${s.address}` : ""}`),
+        h("span", { class: "footer__legal" },
+          h("a", { href: "#/privacidade" }, "Política de privacidade"), h("a", { href: "#/termos" }, "Termos de uso"), h("a", { href: "#/cancelamento" }, "Cancelamento e reembolso")),
+        state.demo && h("a", { href: "/docs" }, "API do site"))));
+}
+
+/** Botão do WhatsApp sempre à mão nas páginas do site (não aparece para a administração). */
+function whatsappFloat() {
+  const wa = whatsappLink(state.site.phone);
+  if (!wa || isOwner()) return null;
+  const text = encodeURIComponent(`Olá! Vim pelo site da ${state.site.business_name} e queria saber sobre um evento.`);
+  return h("aside", { class: "wa-wrap", "aria-label": "Atalho para o WhatsApp" },
+    h("a", { class: "wa-float", href: `${wa}?text=${text}`, target: "_blank", rel: "noopener", "aria-label": "Conversar pelo WhatsApp" },
+      icon("whatsapp"), h("span", null, "WhatsApp")));
+}
+
+/** Aviso curto: o site só usa armazenamento essencial e nenhum rastreador. Lembra a escolha. */
+function consentNotice() {
+  try {
+    if (localStorage.getItem("buffet.aviso")) return null;
+  } catch {
+    /* sem armazenamento: mostra sempre */
+  }
+  const box = h("div", { class: "consent", role: "region", "aria-label": "Aviso de privacidade" },
+    h("p", null, "Este site não usa cookies de publicidade nem rastreadores. Guardamos no seu aparelho só o que mantém a sua conta aberta. ",
+      h("a", { href: "#/privacidade" }, "Saiba mais")),
+    h("button", { class: "btn btn--primary btn--small", type: "button", onclick: () => {
+      try {
+        localStorage.setItem("buffet.aviso", "1");
+      } catch {
+        /* ignora */
+      }
+      box.remove();
+    } }, "Entendi"));
+  return box;
 }
 
 function publicPage(content, opts = {}) {
   fill(root(),
     h("a", { class: "skip", href: "#conteudo", onclick: (e) => { e.preventDefault(); document.getElementById("conteudo")?.focus(); } }, "Pular para o conteúdo"),
-    header(opts), h("main", { id: "conteudo", tabindex: "-1" }, content), footer());
+    header(opts), h("main", { id: "conteudo", tabindex: "-1" }, content), footer(), whatsappFloat(), consentNotice());
   pushInvite();
 }
 
@@ -582,7 +629,14 @@ const PUSH_INVITE_KEY = "buffet.push.convite";
 
 /** Convite discreto para ativar, para clientes logados que ainda não decidiram. */
 async function pushInvite() {
-  if (!state.user || isOwner() || document.querySelector(".push-invite") || pushInvite.shown) return;
+  if (!state.user || document.querySelector(".push-invite") || pushInvite.shown) return;
+  if (document.querySelector(".consent")) { // um aviso de cada vez: espera o de privacidade ser fechado
+    if (!pushInvite.waiting) {
+      pushInvite.waiting = true;
+      setTimeout(() => { pushInvite.waiting = false; pushInvite(); }, 4000);
+    }
+    return;
+  }
   try {
     const last = Number(localStorage.getItem(PUSH_INVITE_KEY) || 0);
     if (Date.now() - last < 14 * 86400000) return; // "agora não": pergunta de novo em 2 semanas
@@ -601,11 +655,13 @@ async function pushInvite() {
     setTimeout(() => card.remove(), 250);
   };
   const yes = h("button", { class: "btn btn--primary btn--small", type: "button" }, "Ativar");
-  const card = h("aside", { class: "push-invite", role: "dialog", "aria-label": "Ativar notificações" },
+  const card = h("div", { class: "push-invite", role: "dialog", "aria-label": "Ativar notificações" },
     h("span", { class: "push-invite__icon" }, icon("bell")),
     h("div", null,
-      h("strong", null, "Quer receber novidades?"),
-      h("p", null, "Ideias de festa e fotos novas no seu celular ou computador. Só durante o dia, sem exagero.")),
+      h("strong", null, isOwner() ? "Saber na hora dos pedidos?" : "Quer ser avisado(a) da resposta?"),
+      h("p", null, isOwner()
+        ? "Receba um aviso neste aparelho quando chegar um pedido de orçamento ou uma mensagem de cliente."
+        : "Avisamos no seu celular ou computador quando a resposta do orçamento chegar.")),
     h("div", { class: "push-invite__actions" },
       h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: later }, "Agora não"), yes));
   yes.addEventListener("click", async () => {
@@ -621,7 +677,7 @@ async function pushInvite() {
   });
   setTimeout(async () => {
     // Confere de novo: nesse meio-tempo a pessoa pode ter ativado ou saído da conta.
-    if (state.user && !isOwner() && (await push.state()) === "off") document.body.append(card);
+    if (state.user && (await push.state()) === "off") document.body.append(card);
   }, 2500);
 }
 
@@ -652,8 +708,8 @@ function pushCard({ owner = false } = {}) {
     const window_ = config ? `das ${config.start_hour}h às ${config.end_hour}h` : "durante o dia";
     const texts = {
       off: owner
-        ? "Ative neste aparelho para ver como as notificações chegam para os clientes."
-        : `Receba ideias de festa, novidades e fotos novas no celular ou no computador. Só ${window_}, sem exagero.`,
+        ? "Ative neste aparelho para saber na hora quando chegar um pedido de orçamento ou uma mensagem de cliente."
+        : "Receba um aviso neste aparelho quando a resposta do seu orçamento chegar.",
       on: "Ativadas neste aparelho. ✅",
       denied: "As notificações estão bloqueadas neste navegador. Para liberar, toque no cadeado ao lado do endereço do site e permita as notificações.",
       "ios-install": "No iPhone, as notificações funcionam com o site na Tela de Início: toque em Compartilhar e depois em \"Adicionar à Tela de Início\". Abra pelo novo ícone e ative aqui.",
@@ -674,6 +730,8 @@ function pushCard({ owner = false } = {}) {
         await push.disable();
         toast("Notificações desativadas neste aparelho.");
       }));
+    // Já ativadas, bloqueadas ou sem suporte: vira uma linha discreta (o que importa são os pedidos).
+    card.classList.toggle("push-card--compact", !owner && st !== "off");
     body.replaceChildren(h("p", null, texts[st]), actions);
   };
   paint();
@@ -682,8 +740,11 @@ function pushCard({ owner = false } = {}) {
 
 const ROUTES = [
   [/^\/$/, () => renderHome()],
-  [/^\/(sobre|historia|contato)$/, (m) => renderHome(m[1])],
+  [/^\/(sobre|historia|cardapio|contato)$/, (m) => renderHome(m[1])],
   [/^\/portfolio$/, (m, q) => renderPortfolio(q)],
+  [/^\/privacidade$/, () => renderPrivacy()],
+  [/^\/termos$/, () => renderTerms()],
+  [/^\/cancelamento$/, () => renderRefund()],
   [/^\/portfolio\/(\d+)$/, (m) => renderEvent(Number(m[1]))],
   [/^\/entrar$/, (m, q) => renderAuth("login", q)],
   [/^\/cadastro$/, (m, q) => renderAuth("register", q)],
@@ -692,7 +753,9 @@ const ROUTES = [
   [/^\/conta\/pedidos\/(\d+)$/, (m) => renderAccount(Number(m[1]))],
   [/^\/painel$/, () => renderAdmin("pedidos")],
   [/^\/painel\/pedidos\/(\d+)$/, (m) => renderAdmin("pedidos", Number(m[1]))],
-  [/^\/painel\/(resultados|portfolio|site|clientes|notificacoes)$/, (m) => renderAdmin(m[1])],
+  [/^\/painel\/resultados$/, () => go("/painel/gestao")], // endereço antigo
+  [/^\/painel\/gestao(?:\/([a-z]+))?$/, (m) => renderAdmin("gestao", m[1])],
+  [/^\/painel\/(portfolio|site|clientes|notificacoes)$/, (m) => renderAdmin(m[1])],
 ];
 
 let renderSeq = 0;
@@ -705,7 +768,7 @@ async function render() {
   const [path, queryString] = currentPath().split("?");
   const query = new URLSearchParams(queryString || "");
   const match = ROUTES.map(([re, fn]) => [path.match(re), fn]).find(([m]) => m);
-  if (!match) return go("/");
+  if (!match) return renderNotFound();
   await match[1](match[0], query, seq);
 }
 
@@ -753,13 +816,6 @@ function eventIcon(type) {
 const firstName = (name, fallback = "") => (name ? name.split(" ")[0] : fallback);
 const NUMBER = new Intl.NumberFormat("pt-BR");
 
-/** Título com a parte depois da última vírgula em itálico: "Sua festa…, *e serviço…*". */
-function accentTitle(text) {
-  const cut = text.lastIndexOf(",");
-  if (cut < 8 || cut > text.length - 6) return text;
-  return [text.slice(0, cut + 1), " ", h("em", null, text.slice(cut + 1).trim())];
-}
-
 /** Anima a entrada dos blocos marcados com .reveal e os contadores com [data-count]. */
 function animateOnScroll(scope = document) {
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -798,24 +854,199 @@ function countUp(el, target) {
 
 function sectionHead(eyebrow, title, lede, id, center = false) {
   return h("div", { class: `section__head reveal${center ? " section__head--center" : ""}` },
-    h("p", { class: "eyebrow" }, eyebrow),
     h("h2", { class: "section__title", id }, title),
     lede && h("p", { class: "section__lede" }, lede));
+}
+
+/** Texto longo no celular: mostra o começo e um botão "Ler mais" (no computador, tudo). */
+function readMore(prose, text) {
+  if ((text || "").length < 400) return prose;
+  const box = h("div", { class: "read-more" }, prose);
+  const button = h("button", { class: "read-more__btn", type: "button", "aria-expanded": "false" }, "Ler mais");
+  button.addEventListener("click", () => {
+    const open = box.classList.toggle("is-open");
+    button.setAttribute("aria-expanded", String(open));
+    button.textContent = open ? "Ler menos" : "Ler mais";
+  });
+  box.append(button);
+  return box;
+}
+
+/** Política de privacidade (LGPD), montada com os dados de contato do site. */
+function renderNotFound() {
+  document.title = `Página não encontrada | ${state.site.business_name}`;
+  publicPage(h("section", { class: "section" },
+    h("div", { class: "wrap legal prose" },
+      h("h1", null, "Não encontramos esta página"),
+      h("p", null, "O endereço pode ter mudado ou ter sido digitado errado. Que tal voltar para o início ou ver os eventos que já servimos?"),
+      h("p", { class: "legal__actions" },
+        h("a", { class: "btn btn--primary", href: "#/" }, "Voltar ao início"),
+        " ",
+        h("a", { class: "btn btn--ghost", href: "#/portfolio" }, "Ver portfólio")))));
+}
+
+const LEGAL_UPDATED = "15 de dezembro de 2026"; // mude junto com TERMS_VERSION (app/legal.py)
+
+/** Identificação da empresa: só mostra o que a administração preencheu (nada inventado). */
+function companyLines() {
+  const s = state.site;
+  const contact = [s.phone && `WhatsApp ${s.phone}`, s.email].filter(Boolean).join(" ou ");
+  return {
+    identity: [s.legal_name || s.business_name, s.cnpj && `CNPJ ${s.cnpj}`, s.address || s.city].filter(Boolean).join(" · "),
+    contact: contact || "o chat do seu pedido de orçamento ou o contato do rodapé",
+  };
+}
+
+/** Página de texto legal: título, data e seções (texto = parágrafo, lista = marcadores). */
+function legalPage(title, intro, sections) {
+  const s = state.site;
+  document.title = `${title} | ${s.business_name}`;
+  publicPage(h("section", { class: "section" },
+    h("div", { class: "wrap legal prose" },
+      h("h1", null, title),
+      h("p", { class: "muted" }, `Atualizada em ${LEGAL_UPDATED}.`),
+      h("p", null, intro),
+      sections.flatMap(([heading, ...parts]) => [
+        h("h2", null, heading),
+        ...parts.map((part) => (Array.isArray(part) ? h("ul", null, part.map((li) => h("li", null, li))) : h("p", null, part))),
+      ]),
+      h("p", { class: "muted" }, companyLines().identity),
+      h("p", { class: "legal__actions" },
+        h("a", { href: "#/privacidade" }, "Privacidade"), " · ", h("a", { href: "#/termos" }, "Termos de uso"), " · ",
+        h("a", { href: "#/cancelamento" }, "Cancelamento e reembolso")))));
+}
+
+function renderPrivacy() {
+  const s = state.site;
+  const { identity, contact } = companyLines();
+  legalPage("Política de privacidade",
+    `Esta página explica, em linguagem simples e conforme a Lei Geral de Proteção de Dados (LGPD, Lei 13.709/2018), quais dados a ${s.business_name} guarda neste site, para que, por quanto tempo e como você pode controlá-los.`, [
+      ["Quem é responsável pelos seus dados",
+        `${identity}.`,
+        `Dúvidas, pedidos sobre os seus dados e reclamações de privacidade: ${contact}. Quem atende é a própria administração do buffet (encarregada pelo tratamento de dados).`],
+      ["Quais dados guardamos e por quê",
+        ["Cadastro (nome, e-mail, telefone/WhatsApp, cidade e senha): para criar a sua conta e falar com você. A senha é guardada de forma embaralhada, que nem nós conseguimos ler. Base legal: procedimentos preliminares a um contrato, a seu pedido.",
+          "Pedido de orçamento (tipo de festa, data, convidados, local, faixa de investimento, detalhes, mensagens e fotos da conversa): para preparar e acompanhar a proposta. Mesma base legal.",
+          "Comentários e corações no portfólio: aparecem com o seu primeiro nome e a inicial do sobrenome. Base legal: o seu consentimento ao publicar.",
+          "Notificações no aparelho (endereço técnico do navegador): só se você ativar. Base legal: consentimento, que você retira quando quiser.",
+          "Novidades e ideias de festa por notificação: só se você marcar a caixa específica, que nunca vem marcada. Base legal: consentimento.",
+          "Endereço IP: usado na hora para limitar tentativas de senha e barrar acessos suspeitos, e pode constar nos registros de acesso da hospedagem. Base legal: legítimo interesse em manter o site seguro."],
+        "Não coletamos CPF, dados de cartão, localização nem dados sensíveis. Pedimos só o necessário para o orçamento.",
+        "Quando um evento é fechado, o buffet registra o nome do cliente e os valores na sua contabilidade. Esses registros financeiros são mantidos pelo prazo da lei (5 anos) mesmo que você exclua a conta."],
+      ["Com quem os dados são compartilhados",
+        "Não vendemos seus dados e não os usamos para propaganda de terceiros. Eles ficam com empresas que prestam o serviço técnico em nosso nome (operadores):",
+        ["Render Services, Inc.: hospedagem do site e do banco de dados (servidores fora do Brasil, o que caracteriza transferência internacional de dados, feita para a prestação deste serviço).",
+          "Serviços de notificação do navegador (Google, Mozilla, Apple ou Microsoft, conforme o seu aparelho): recebem apenas o endereço técnico e o conteúdo da notificação, e só se você ativar."],
+        "Os links para WhatsApp e Instagram abrem os serviços deles; ao clicar, valem as regras de privacidade de cada um. Este site não usa Google Analytics, Meta Pixel, anúncios nem outros rastreadores."],
+      ["Cookies e armazenamento no aparelho",
+        "O site não usa cookies. Guarda no seu navegador apenas: o acesso à sua conta (para você continuar logado), o lembrete de que você já viu o aviso de privacidade ou o convite de notificações, e o rascunho do cadastro enquanto a aba está aberta. São itens essenciais ao funcionamento e não rastreiam você. As fontes de letra são servidas pelo próprio site."],
+      ["Por quanto tempo guardamos",
+        ["Pedidos que não fecharam: 12 meses depois da última mensagem, e depois são apagados.",
+          "Pedidos fechados: 5 anos depois da última mensagem (prazo fiscal e de defesa do consumidor).",
+          "Contas que nunca pediram orçamento nem comentaram: 24 meses, e depois são apagadas.",
+          "Conta excluída por você: apagamos a conta, os pedidos, as conversas, as fotos enviadas, os comentários e as notificações, exceto os registros financeiros acima."]],
+      ["Seus direitos (LGPD, art. 18)",
+        "Você pode, a qualquer momento e sem custo:",
+        ["confirmar que tratamos seus dados e acessá-los: em Minha conta, botão Baixar meus dados (arquivo que serve também para portabilidade);",
+          "corrigir dados incompletos ou errados: em Minha conta, Meus dados;",
+          "apagar a conta e os dados: em Minha conta, Excluir minha conta;",
+          "retirar o consentimento de notificações e novidades: em Minha conta;",
+          "saber com quem compartilhamos os dados (a lista está acima) e pedir revisão de qualquer decisão: pelo contato acima."],
+        `Se preferir, peça por ${contact}. Respondemos em até 15 dias. Você também pode reclamar à Autoridade Nacional de Proteção de Dados (ANPD), em gov.br/anpd.`],
+      ["Segurança",
+        "O site usa conexão segura (HTTPS), limita tentativas de senha, guarda as senhas embaralhadas e cada cliente só enxerga os próprios pedidos. As fotos enviadas têm a localização (GPS) removida. Nenhum sistema é 100% imune a falhas: se houver um incidente que afete seus dados, avisaremos você e a ANPD, como a lei exige."],
+      ["Crianças e adolescentes", "O site é para maiores de 18 anos, que contratam eventos. Se um menor criar conta por engano, pedimos que um responsável nos avise para apagarmos."],
+      ["Mudanças nesta política", "Se algo mudar de forma relevante, atualizamos a data no topo desta página e, quando necessário, pedimos um novo aceite."],
+    ]);
+}
+
+function renderTerms() {
+  const s = state.site;
+  const { contact } = companyLines();
+  legalPage("Termos de uso",
+    `Estas são as regras para usar o site da ${s.business_name}. Ao criar uma conta você declara que leu e concorda com elas e com a Política de privacidade.`, [
+      ["O que o site oferece",
+        "Apresentação do buffet, portfólio de eventos, pedido de orçamento sem custo e conversa com a administração. O site não vende nem cobra nada: não há pagamento, assinatura ou renovação automática por aqui."],
+      ["Orçamento não é contrato",
+        "O pedido de orçamento e a conversa não obrigam nenhum dos lados. O evento só é contratado quando você aceita a proposta enviada pelo buffet, que traz o valor total, o que está incluído, as formas de pagamento e as condições de cancelamento. O valor não muda depois do seu aceite, e o site nunca cobra nada além do que consta na proposta."],
+      ["Sua conta",
+        ["Informe dados verdadeiros e mantenha a senha em segredo; você responde pelo que for feito com a sua conta.",
+          "Você pode excluir a conta quando quiser, em Minha conta.",
+          "Podemos suspender contas usadas para spam, ofensas ou fraude."]],
+      ["O que você publica",
+        "Comentários e fotos que você enviar devem ser seus (ou autorizados) e respeitar as pessoas. Ao comentar no portfólio, você autoriza a exibição do texto com o seu primeiro nome e a inicial do sobrenome. Podemos remover conteúdo ofensivo, ilegal ou que viole direitos de terceiros. Não envie fotos de terceiros sem permissão."],
+      ["Fotos, textos e marca do site",
+        `As fotos, os textos e a marca são da ${s.business_name} ou usados com autorização, e não podem ser copiados ou usados por terceiros sem permissão por escrito.`],
+      ["Disponibilidade",
+        "Fazemos o possível para manter o site no ar, mas não prometemos funcionamento ininterrupto: pode haver paradas para manutenção ou por falhas de terceiros. Para datas próximas ou assuntos urgentes, fale também pelo WhatsApp ou pelo telefone."],
+      ["Responsabilidade",
+        "As informações do site são de apresentação. Valores, cardápio e disponibilidade de datas valem apenas quando confirmados na proposta. Nada aqui limita direitos que o Código de Defesa do Consumidor garante a você."],
+      ["Lei aplicável e foro", "Valem as leis do Brasil. Em caso de conflito, você pode escolher o foro do seu domicílio (Código de Defesa do Consumidor, art. 101, I)."],
+      ["Fale com a gente", `Dúvidas sobre estes termos: ${contact}.`],
+    ]);
+}
+
+function renderRefund() {
+  const s = state.site;
+  const { contact } = companyLines();
+  legalPage("Cancelamento e reembolso",
+    "Como funciona desistir do pedido de orçamento ou de um evento já contratado com a " + s.business_name + ".", [
+      ["Pedido de orçamento", "É gratuito e não obriga. Você pode parar a conversa ou excluir a sua conta a qualquer momento, sem nenhum custo."],
+      ["Evento contratado",
+        "As regras do seu evento (sinal, prazos de cancelamento, remarcação e eventual multa) ficam escritas na proposta que você aceitou, antes de qualquer pagamento. Elas valem para aquele evento."],
+      ["Direito de arrependimento",
+        "Quando a contratação é feita a distância (pelo site, chat ou telefone), você pode desistir em até 7 dias a contar do aceite da proposta ou do primeiro pagamento, com devolução integral dos valores já pagos, como prevê o art. 49 do Código de Defesa do Consumidor."],
+      ["Sem assinatura e sem renovação automática", "Não existem planos, mensalidades ou renovações automáticas. Cada evento é contratado uma única vez."],
+      ["Como pedir", `Fale por ${contact} ou pelo chat do seu pedido, informando o evento. A resposta e o reembolso seguem o prazo combinado na proposta e a lei.`],
+    ]);
+}
+
+/** Quem entrou é recebido pelo nome, com o que há de novo nos pedidos. */
+async function welcomeBar() {
+  if (!state.user) return;
+  const hero = document.querySelector("main .hero");
+  if (!hero) return;
+  const name = firstName(state.user.name);
+  const bar = (text, href, action) => h("div", { class: "welcome" },
+    h("div", { class: "wrap welcome__inner" },
+      h("p", null, text),
+      h("a", { class: "btn btn--primary btn--small", href }, action)));
+  if (isOwner()) {
+    hero.after(bar("Você está vendo o site como os clientes veem.", "#/painel", "Ir para o painel"));
+    return;
+  }
+  let quotes = [];
+  try {
+    quotes = await api.get("/quotes");
+  } catch {
+    return;
+  }
+  if (!document.body.contains(hero)) return; // a pessoa já mudou de página
+  const chef = firstName(state.site.owner_name, "A gente");
+  const answered = quotes.find((q) => q.unread > 0);
+  const latest = quotes[0];
+  hero.after(answered
+    ? bar(h("span", null, `Olá, ${name}! `, h("strong", null, `${chef} respondeu o seu pedido de ${answered.event_type}.`)), `#/conta/pedidos/${answered.id}`, "Ver conversa")
+    : latest
+      ? bar(`Olá, ${name}! Seu pedido de ${latest.event_type} está: ${STATUS[latest.status] || latest.status}.`, `#/conta/pedidos/${latest.id}`, "Ver meu pedido")
+      : bar(`Olá, ${name}! Que tal contar sobre o seu evento?`, "#/orcamento", "Pedir orçamento"));
 }
 
 async function renderHome(anchor) {
   const s = state.site;
   document.title = `${s.business_name} | ${s.tagline || "Buffet"}`;
   const occasions = h("div", { class: "occasions" });
+  const menuSlot = h("section", { class: "section menu", id: "cardapio", "aria-labelledby": "t-cardapio" });
   const featured = h("div", { class: "featured" }, loading());
   const years = s.founded_year ? new Date().getFullYear() - s.founded_year : 0;
   const ownerFirst = firstName(s.owner_name, "a gente");
 
+  // Só números que impressionam: os pequenos ficam escondidos até crescerem.
   const stats = [
     years > 0 && [years, years === 1 ? "ano de história" : "anos de história"],
-    s.stats.events > 0 && [s.stats.events, s.stats.events === 1 ? "evento no portfólio" : "eventos no portfólio"],
-    s.stats.guests > 0 && [s.stats.guests, "convidados nesses eventos"],
-    s.stats.photos > 0 && [s.stats.photos, "fotos para você conhecer"],
+    s.stats.events >= 10 && [s.stats.events, "eventos no portfólio"],
+    s.stats.guests >= 300 && [s.stats.guests, "convidados servidos"],
+    s.stats.photos >= 30 && [s.stats.photos, "fotos para você conhecer"],
   ].filter(Boolean);
 
   const marqueeWords = [...new Set(s.event_types.filter((t) => t !== "Outro"))];
@@ -833,12 +1064,12 @@ async function renderHome(anchor) {
       s.hero_image_id ? h("img", { class: "hero__img", src: media(s.hero_image_id), alt: "", fetchpriority: "high" }) : null,
       h("div", { class: "wrap hero__content" },
         s.tagline && h("p", { class: "hero__eyebrow" }, h("span", null, s.tagline)),
-        h("h1", { class: "hero__title" }, accentTitle(s.hero_title || s.business_name)),
+        h("h1", { class: "hero__title" }, s.hero_title || s.business_name),
         s.hero_text && h("p", { class: "hero__text" }, s.hero_text),
         h("div", { class: "hero__actions" },
           h("a", { class: "btn btn--primary btn--lg", href: "#/orcamento" }, "Agendar evento"),
           h("a", { class: "btn btn--outline-light btn--lg", href: "#/portfolio" }, "Ver portfólio"))),
-      h("a", { class: "hero__scroll", href: "#/sobre", "aria-label": "Conhecer mais" }, h("span", null, "Conheça"), icon("down"))),
+      h("a", { class: "hero__scroll", href: "#/sobre" }, h("span", null, "Conheça"), icon("down"))),
 
     stats.length > 0 && h("section", { class: "stats", "aria-label": "Em números" },
       h("div", { class: "wrap stats__grid" },
@@ -846,8 +1077,11 @@ async function renderHome(anchor) {
           h("strong", { class: "stat__n", "data-count": n }, "0"),
           h("span", { class: "stat__label" }, label))))),
 
-    marqueeWords.length > 2 && h("div", { class: "marquee", role: "presentation" },
-      h("div", { class: "marquee__track" }, marqueeRow(), marqueeRow())),
+    marqueeWords.length > 2 && h("div", { class: "marquee" },
+      h("span", { class: "marquee__label" }, "Atendemos"),
+      h("p", { class: "sr-only" }, `Atendemos: ${marqueeWords.join(", ")}.`),
+      h("div", { class: "marquee__window", "aria-hidden": "true" },
+        marqueeRow())),
 
     h("section", { class: "section", id: "sobre", "aria-labelledby": "t-sobre" },
       h("div", { class: "wrap" },
@@ -856,10 +1090,9 @@ async function renderHome(anchor) {
             img(s.owner_image_id, s.owner_name),
             s.founded_year && h("figcaption", { class: "about__badge" }, h("small", null, "Desde"), s.founded_year)),
           h("div", { class: "about__text reveal" },
-            h("p", { class: "eyebrow" }, "Quem cozinha para você"),
             h("h2", { class: "about__name", id: "t-sobre" }, s.owner_name || "Sobre mim"),
             s.owner_role && h("p", { class: "about__role" }, s.owner_role),
-            h("div", { class: "prose" }, paragraphsWithCap(s.bio)),
+            readMore(h("div", { class: "prose" }, paragraphsWithCap(s.bio)), s.bio),
             s.owner_name && h("p", { class: "signature" }, firstName(s.owner_name)))),
         s.bio_photos.length > 0 && h("div", { class: `collage collage--${Math.min(s.bio_photos.length, 3)}` },
           s.bio_photos.map((p) => h("figure", { class: "reveal" }, img(p.image_id, p.caption), p.caption && h("figcaption", null, p.caption)))))),
@@ -869,13 +1102,25 @@ async function renderHome(anchor) {
         h("div", { class: "history__text reveal" },
           s.founded_year && h("p", { class: "history__year" }, h("small", null, "Desde"), s.founded_year),
           h("h2", { class: "section__title", id: "t-historia" }, s.history_title || "Nossa história"),
-          h("div", { class: "prose" }, paragraphs(s.history))),
+          readMore(h("div", { class: "prose" }, paragraphs(s.history)), s.history)),
         s.history_image_id && h("figure", { class: "history__img reveal" }, img(s.history_image_id, "")))),
 
     h("section", { class: "section", "aria-labelledby": "t-ocasioes" },
       h("div", { class: "wrap" },
         sectionHead("Para cada ocasião", "Do brinde ao último doce", "Cardápio, montagem e serviço pensados para o tipo de festa que você vai receber.", "t-ocasioes"),
         occasions)),
+
+    menuSlot,
+
+    s.included.length > 0 && h("section", { class: "section section--dark incl", "aria-labelledby": "t-inclui" },
+      h("div", { class: "wrap incl__grid" },
+        h("div", { class: "incl__lead reveal" },
+          h("h2", { id: "t-inclui" }, "O que está incluído"),
+          h("p", null, "Você cuida dos convidados; o resto é com a gente."),
+          h("a", { class: "btn btn--light", href: "#/orcamento" }, "Agendar evento")),
+        h("ul", { class: "incl__list" }, s.included.map((item) => h("li", { class: "incl__item reveal" },
+          h("span", { class: "incl__mark", "aria-hidden": "true" }),
+          h("div", null, h("h3", null, item.title), item.text && h("p", null, item.text))))))),
 
     h("section", { class: "section section--tight", "aria-labelledby": "t-portfolio" },
       h("div", { class: "wrap" },
@@ -884,24 +1129,42 @@ async function renderHome(anchor) {
           h("a", { class: "link-arrow reveal", href: "#/portfolio" }, "Ver todos os eventos", icon("right"))),
         featured)),
 
+    s.testimonials.length > 0 && h("section", { class: "section section--sand", "aria-labelledby": "t-depoimentos" },
+      h("div", { class: "wrap" },
+        sectionHead("Quem já festejou com a gente", "O que dizem os clientes", null, "t-depoimentos"),
+        h("div", { class: "quotes-grid" }, s.testimonials.map((t) => h("figure", { class: "testimonial reveal" },
+          h("blockquote", null, h("p", null, t.text)),
+          h("figcaption", null, h("strong", null, t.name), t.event && h("span", null, t.event))))))),
+
     h("section", { class: "section section--dark", "aria-labelledby": "t-como" },
       h("div", { class: "wrap" },
         sectionHead("Orçamento", "Como pedir o seu orçamento", "A conversa acontece aqui no site e fica guardada na sua conta. Nada de mensagem perdida.", "t-como"),
         h("ol", { class: "steps" },
-          h("li", { class: "step reveal" }, h("h3", null, "Crie sua conta"), h("p", null, "Nome, e-mail, telefone e cidade. Leva um minuto.")),
+          state.user
+            ? h("li", { class: "step step--done reveal" }, h("h3", null, "Sua conta está pronta"), h("p", null, "Você já entrou. Agora é só contar sobre o evento."))
+            : h("li", { class: "step reveal" }, h("h3", null, "Crie sua conta"), h("p", null, "Nome, e-mail, telefone e cidade. Leva um minuto.")),
           h("li", { class: "step reveal" }, h("h3", null, "Conte sobre o evento"), h("p", null, "Tipo de festa, data, convidados, local e o que você imagina.")),
-          h("li", { class: "step reveal" }, h("h3", null, `Converse com ${ownerFirst}`), h("p", null, "A resposta chega aqui mesmo. Você acompanha tudo pela sua conta."))))),
+          h("li", { class: "step reveal" }, h("h3", null, `Converse com ${ownerFirst}`), h("p", null, "A resposta chega aqui mesmo, com aviso no celular."))),
+        state.user && !isOwner() && h("div", { class: "steps__cta reveal" },
+          h("a", { class: "btn btn--light btn--lg", href: "#/orcamento" }, "Pedir orçamento agora")))),
+
+    s.faq.length > 0 && h("section", { class: "section", "aria-labelledby": "t-faq" },
+      h("div", { class: "wrap faq" },
+        sectionHead("Dúvidas", "Perguntas frequentes", null, "t-faq"),
+        h("div", { class: "faq__list" }, s.faq.map((item) => h("details", { class: "faq__item reveal" },
+          h("summary", null, item.question),
+          h("div", { class: "prose" }, paragraphs(item.answer))))))),
 
     h("section", { class: "cta-band", "aria-labelledby": "t-cta" },
       (s.hero_image_id || s.history_image_id) && h("img", { src: media(s.hero_image_id || s.history_image_id), alt: "", loading: "lazy" }),
       h("div", { class: "wrap cta-band__inner reveal" },
-        h("p", { class: "eyebrow" }, "Vamos conversar?"),
         h("h2", { id: "t-cta" }, "Conte como você imagina a sua festa"),
         h("a", { class: "btn btn--light btn--lg", href: "#/orcamento" }, "Agendar evento"))),
   ], { over: Boolean(s.hero_image_id) });
 
   animateOnScroll();
-  if (anchor) requestAnimationFrame(() => document.getElementById(anchor)?.scrollIntoView());
+  const menuReady = renderMenu(menuSlot);
+  welcomeBar();
 
   let events = [];
   try {
@@ -916,6 +1179,7 @@ async function renderHome(anchor) {
     t.count += 1;
     t.cover ||= e.photos[0]?.image_id;
   }
+  occasions.classList.add(`occasions--${Math.min(byType.size || s.event_types.length, 6)}`);
   fill(occasions, byType.size
     ? [...byType.entries()].slice(0, 6).map(([type, info]) => h("a", { class: "occasion reveal", href: `#/portfolio?tipo=${encodeURIComponent(type)}` },
       info.cover && img(info.cover, ""),
@@ -931,9 +1195,92 @@ async function renderHome(anchor) {
     : h("div", { class: "empty" }, "Os primeiros eventos aparecem aqui em breve."));
   animateOnScroll(occasions.parentElement);
   animateOnScroll(featured);
+  if (anchor) {
+    await menuReady; // cardápio e ocasiões já ocupam o lugar certo: só agora a página tem a altura final
+    requestAnimationFrame(() => (anchor === "cardapio" ? menuSlot : document.getElementById(anchor))?.scrollIntoView());
+  }
 }
 
-function eventCard(e, extra = "") {
+/* ---------- Cardápio (página inicial) ---------- */
+
+const MENU_BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+
+async function renderMenu(slot) {
+  let menu;
+  try {
+    menu = await api.get("/menu");
+  } catch {
+    slot.remove();
+    return;
+  }
+  if (!menu.packages.length && !menu.dishes.length) return slot.remove();
+  let current = 0;
+  const panel = h("div", { class: "menu__panel", role: "tabpanel", id: "menu-painel" });
+  const tabs = h("div", { class: "menu__tabs", role: "tablist", "aria-label": "Pacotes de buffet" });
+
+  const paintTabs = () => fill(tabs, menu.packages.map((p, i) => h("button", {
+    class: "menu__tab", type: "button", role: "tab", id: `menu-tab-${i}`, "aria-controls": "menu-painel",
+    "aria-selected": String(i === current), tabindex: i === current ? "0" : "-1",
+    onclick: () => { current = i; paintTabs(); paintPanel(); },
+    onkeydown: (e) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (!step) return;
+      current = (current + step + menu.packages.length) % menu.packages.length;
+      paintTabs(); paintPanel();
+      tabs.children[current].focus();
+    },
+  }, h("strong", null, p.name), p.subtitle && h("span", null, p.subtitle))));
+
+  const paintPanel = () => {
+    const p = menu.packages[current];
+    if (!p) return fill(panel);
+    panel.setAttribute("aria-labelledby", `menu-tab-${current}`);
+    const minPrice = p.prices.length ? Math.min(...p.prices.map((x) => x.value)) : null;
+    fill(panel,
+      h("figure", { class: "menu__photo" },
+        p.image ? h("img", { src: media(p.image), alt: `${p.name}: ${p.subtitle}`, loading: "lazy" }) : h("div", { class: "menu__noimg" }),
+        minPrice !== null && h("figcaption", null, h("small", null, "a partir de"), MENU_BRL.format(minPrice), h("small", null, "por pessoa"))),
+      h("div", { class: "menu__body" },
+        h("p", { class: "eyebrow" }, p.name),
+        h("h3", { class: "menu__title" }, p.subtitle || p.name),
+        p.description && h("p", { class: "menu__desc" }, p.description),
+        p.prices.length > 0 && h("div", { class: "menu__prices" },
+          h("ul", null, p.prices.map((x) => h("li", null, h("span", null, `com ${x.label}`), h("strong", null, MENU_BRL.format(x.value))))),
+          menu.price_note && h("p", null, menu.price_note)),
+        h("div", { class: "menu__courses" }, p.sections.map((sec) => h("section", { class: "menu__course" },
+          h("h4", null, sec.title),
+          sec.groups.map((g) => h("div", { class: "menu__group" },
+            g.title && h("h5", null, g.title),
+            h("ul", { class: g.items.length > 6 ? "menu__list menu__list--cols" : "menu__list" }, g.items.map((it) => h("li", null, it)))))))),
+        h("a", { class: "btn btn--primary", href: "#/orcamento" }, `Pedir orçamento do ${p.name}`)));
+  };
+
+  const cocktails = menu.cocktails.length > 0 && h("div", { class: "menu__box menu__box--drinks reveal" },
+    h("h3", null, "Bebidas e coquetéis"),
+    menu.drinks.length > 0 && h("p", { class: "menu__muted" }, menu.drinks.join(" · ")),
+    h("ul", { class: "menu__cocktails" }, menu.cocktails.map((c) => h("li", null, h("strong", null, c.name), c.text && h("span", null, c.text)))));
+  const info = (menu.included.length || menu.notes.length) && h("div", { class: "menu__box reveal" },
+    menu.included.length > 0 && [h("h3", null, "Incluso em todos"), h("ul", { class: "menu__checks" }, menu.included.map((t) => h("li", null, t)))],
+    menu.notes.length > 0 && [h("h3", null, "Bom saber"), h("ul", { class: "menu__notes" }, menu.notes.map((t) => h("li", null, t)))]);
+  const dishes = menu.dishes.length > 0 && h("div", { class: "menu__dishes" },
+    h("div", { class: "menu__dishes-head" },
+      h("h3", null, "Pratos à escolha"),
+      h("p", null, "Monte o seu cardápio com a chef. ", menu.dishes_note)),
+    h("div", { class: "menu__dish-grid" }, menu.dishes.map((d) => h("details", { class: "menu__dish" },
+      h("summary", null, h("span", null, d.title), h("small", null, plural(d.items.length, "opção", "opções"))),
+      h("ul", null, d.items.map((it) => h("li", null, it)))))));
+
+  fill(slot, h("div", { class: "wrap" },
+    sectionHead("Cardápio", "Nossos buffets", menu.intro, "t-cardapio", true),
+    menu.packages.length > 0 && h("div", { class: "menu__packages" }, tabs, panel),
+    h("div", { class: "menu__extras" }, cocktails, info),
+    dishes));
+  paintTabs();
+  paintPanel();
+  animateOnScroll(slot);
+}
+
+function eventCard(e, extra = "", level = "h3") {
   const cover = e.photos[0]?.image_id;
   const meta = [e.event_date && fmtMonth(e.event_date), e.guests && plural(e.guests, "convidado", "convidados")].filter(Boolean).join(" · ");
   return h("a", { class: `card reveal ${extra}`, href: `#/portfolio/${e.id}` },
@@ -941,7 +1288,7 @@ function eventCard(e, extra = "") {
       cover ? img(cover, e.title) : h("div", { class: "loading" }, icon("photo")),
       h("div", { class: "card__overlay" },
         h("span", { class: "card__type" }, e.event_type),
-        h("h3", { class: "card__title" }, e.title),
+        h(level, { class: "card__title" }, e.title),
         meta && h("p", { class: "card__meta" }, meta)),
       e.photos.length > 1 && h("span", { class: "card__count" }, icon("photo"), e.photos.length),
       (e.likes > 0 || e.comments > 0) && h("span", { class: "card__reactions", "aria-label": `${plural(e.likes, "coração", "corações")}, ${plural(e.comments, "comentário", "comentários")}` },
@@ -952,10 +1299,9 @@ function eventCard(e, extra = "") {
 async function renderPortfolio(query) {
   document.title = `Portfólio | ${state.site.business_name}`;
   const chips = h("div", { class: "chips", role: "group", "aria-label": "Filtrar por tipo de evento" });
-  const grid = h("div", { class: "masonry" }, loading());
+  const grid = h("div", { class: "event-grid" }, loading());
   publicPage(h("div", { class: "wrap", style: "padding-bottom:96px" },
     h("div", { class: "page-head page-head--center" },
-      h("p", { class: "eyebrow" }, "Portfólio"),
       h("h1", null, "Eventos que ", h("em", null, "já servimos")),
       h("p", { class: "section__lede" }, "Clique em um evento para ver todas as fotos.")),
     chips, grid));
@@ -979,7 +1325,7 @@ async function renderPortfolio(query) {
       },
     }, t || "Todos", h("small", null, t ? all.filter((e) => e.event_type === t).length : all.length))));
     const list = all.filter((e) => !current || e.event_type === current);
-    fill(grid, list.length ? list.map((e) => eventCard(e)) : h("div", { class: "empty" }, "Nenhum evento publicado ainda."));
+    fill(grid, list.length ? list.map((e) => eventCard(e, "", "h2")) : h("div", { class: "empty" }, "Nenhum evento publicado ainda."));
     animateOnScroll(grid);
   };
   draw();
@@ -1222,13 +1568,47 @@ function lightbox(ids, start, title) {
 
 /* ===================== 5. Entrar, cadastro e orçamento ===================== */
 
-function splitPage(asideTitle, asideText, content) {
+function splitPage(asideTitle, asideText, content, { minimal = false, form = false } = {}) {
   const s = state.site;
-  fill(root(), header(), h("main", { id: "conteudo", class: "split" },
+  fill(root(), header({ minimal }), h("main", { id: "conteudo", class: `split${form ? " split--form" : ""}` },
     h("aside", { class: "split__aside" },
       s.hero_image_id && h("img", { src: media(s.hero_image_id), alt: "" }),
-      h("div", null, h("h2", null, asideTitle), h("p", null, asideText))),
+      h("div", null,
+        s.tagline && h("p", { class: "eyebrow" }, s.tagline),
+        h("h2", null, asideTitle),
+        h("p", null, asideText))),
     h("div", { class: "split__main" }, content)));
+}
+
+/** Campo de senha com o botão de mostrar e esconder. */
+function passwordField(attrs) {
+  const wrap = field({ type: "password", ...attrs });
+  const input = wrap.querySelector("input");
+  const toggle = h("button", { class: "reveal-btn", type: "button", "aria-label": "Mostrar senha", "aria-pressed": "false" }, icon("eye"));
+  toggle.addEventListener("click", () => {
+    const show = input.type === "password";
+    input.type = show ? "text" : "password";
+    toggle.setAttribute("aria-label", show ? "Esconder senha" : "Mostrar senha");
+    toggle.setAttribute("aria-pressed", String(show));
+    fill(toggle, icon(show ? "eyeOff" : "eye"));
+    input.focus();
+  });
+  const box = h("div", { class: "input-wrap" });
+  input.before(box);
+  box.append(input, toggle);
+  return wrap;
+}
+
+/** Quem responde os pedidos: foto pequena e nome, como uma assinatura. */
+function chefNote() {
+  const s = state.site;
+  if (!s.owner_name) return null;
+  return h("div", { class: "chef-note" },
+    s.owner_image_id ? img(s.owner_image_id, "") : h("span", { class: "chef-note__initial", "aria-hidden": "true" }, s.owner_name[0]),
+    h("p", null,
+      h("span", null, "Quem responde o seu pedido"),
+      h("strong", { class: "signature" }, s.owner_name),
+      s.owner_role && h("small", null, s.owner_role)));
 }
 
 function afterLogin(user, back) {
@@ -1246,20 +1626,59 @@ function renderAuth(mode, query) {
   const form = h("form", { class: "form", novalidate: true, "data-auth": "1" },
     h("p", { class: "form__error", role: "alert", tabindex: "-1" }),
     !isLogin && field({ label: "Nome completo", name: "name", autocomplete: "name", required: true }),
-    field({ label: "E-mail", name: "email", type: "email", autocomplete: "email", required: true }),
+    field({ label: "E-mail", name: "email", type: "email", inputmode: "email", autocapitalize: "none", spellcheck: "false", autocomplete: "email", required: true }),
     !isLogin && h("div", { class: "form__row" },
       field({ label: "Telefone / WhatsApp", name: "phone", type: "tel", inputmode: "tel", autocomplete: "tel", placeholder: "(00) 00000-0000", required: true }),
       field({ label: "Cidade", name: "city", autocomplete: "address-level2", required: true })),
-    field({ label: "Senha", name: "password", type: "password", autocomplete: isLogin ? "current-password" : "new-password", required: true, hint: isLogin ? null : "Pelo menos 8 caracteres." }),
+    passwordField({ label: "Senha", name: "password", autocomplete: isLogin ? "current-password" : "new-password", required: true, hint: isLogin ? null : "Pelo menos 8 caracteres." }),
+    !isLogin && consentBoxes(),
+    isLogin && forgotLink(),
     h("button", { class: "btn btn--primary btn--block", type: "submit" }, isLogin ? "Entrar" : "Criar minha conta"));
 
   form.elements.phone?.addEventListener("input", (e) => (e.target.value = maskPhone(e.target.value)));
+  // O que já foi digitado (menos a senha) volta se a página recarregar no meio do cadastro.
+  const DRAFT_KEY = "buffet.cadastro";
+  const draftFields = ["name", "email", "phone", "city"];
+  try {
+    const draft = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || "{}");
+    for (const name of draftFields) if (form.elements[name] && draft[name]) form.elements[name].value = draft[name];
+  } catch {
+    /* sem armazenamento: começa vazio */
+  }
+  form.addEventListener("input", () => {
+    try {
+      const v = formValues(form);
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify(Object.fromEntries(draftFields.map((n) => [n, v[n] || ""]))));
+    } catch {
+      /* ignora */
+    }
+  });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const v = formValues(form);
     submitting(form, async () => {
-      if (!isLogin) await api.post("/auth/register", { name: v.name, email: v.email, phone: v.phone, city: v.city, password: v.password });
-      const user = await session.login(v.email, v.password);
+      if (!isLogin) {
+        if (!form.elements.accept_terms.checked) {
+          showErrors(form, { errors: [{ field: "accept_terms", message: "Para criar a conta, aceite os Termos de uso e a Política de privacidade." }] });
+          return;
+        }
+        await api.post("/auth/register", { name: v.name, email: v.email, phone: v.phone, city: v.city, password: v.password, accept_terms: true, marketing_consent: form.elements.marketing_consent.checked });
+      }
+      let user;
+      try {
+        user = await session.login(v.email, v.password);
+      } catch (err) {
+        if (isLogin) throw err;
+        // A conta já foi criada: tentar "criar" de novo diria que o e-mail já existe.
+        toast("Conta criada! Agora entre com o seu e-mail e senha.");
+        go(`/entrar${suffix}`);
+        return;
+      }
+      try {
+        sessionStorage.removeItem(DRAFT_KEY);
+      } catch {
+        /* ignora */
+      }
       toast(isLogin ? `Olá, ${user.name.split(" ")[0]}!` : "Conta criada. Bem-vindo(a)!");
       afterLogin(user, back);
     });
@@ -1279,17 +1698,48 @@ function renderAuth(mode, query) {
     }
   }
 
-  splitPage(
-    back === "/orcamento" ? "Falta pouco para o seu orçamento" : `Bem-vindo(a) ao ${state.site.business_name}`,
-    back === "/orcamento" ? "Entre ou crie sua conta para contar sobre o evento. A conversa fica guardada e você recebe a resposta aqui no site."
-      : "Na sua conta você acompanha os pedidos de orçamento e conversa direto com a gente.",
-    h("div", { class: "panel-card" },
-      h("h1", null, isLogin ? "Entrar" : "Criar conta"),
-      h("div", { class: "tabs", role: "tablist" },
-        h("button", { type: "button", role: "tab", "aria-selected": String(isLogin), onclick: () => go(`/entrar${suffix}`) }, "Entrar"),
-        h("button", { type: "button", role: "tab", "aria-selected": String(!isLogin), onclick: () => go(`/cadastro${suffix}`) }, "Criar conta")),
-      demo, form));
-  form.querySelector("input")?.focus();
+  const chef = firstName(state.site.owner_name, "a gente");
+  const forQuote = back === "/orcamento";
+  const aside = forQuote
+    ? ["Falta pouco, é só entrar na sua conta", "Entre ou crie sua conta para contar sobre o evento. A conversa fica guardada e você recebe a resposta aqui no site."]
+    : isLogin
+      ? ["Que bom ver você, de novo por aqui", "Na sua conta você acompanha os pedidos de orçamento e conversa direto com a gente."]
+      : ["Seu evento começa aqui, com uma boa conversa", "Crie sua conta para pedir o orçamento e acompanhar tudo num lugar só."];
+  const perks = !isLogin && h("ul", { class: "perks" },
+    [["calendar", "Peça e acompanhe o seu orçamento"], ["chat", `Converse direto com ${chef}`], ["bell", "Receba um aviso quando a resposta chegar"]]
+      .map(([name, text]) => h("li", null, h("span", { class: "perks__icon" }, icon(name)), text)));
+
+  splitPage(aside[0], aside[1],
+    h("div", { class: "panel-card panel-card--auth" },
+      h("div", { class: "panel-card__head" },
+        h("h1", null, isLogin ? "Bem-vindo(a) de volta" : "Crie sua conta em 1 minuto")),
+      h("div", { class: "tabs", role: "tablist", "aria-label": "Entrar ou criar conta" },
+        h("button", { type: "button", role: "tab", "aria-selected": String(isLogin), onclick: () => go(`/entrar${suffix}`) }, "Já tenho conta"),
+        h("button", { type: "button", role: "tab", "aria-selected": String(!isLogin), onclick: () => go(`/cadastro${suffix}`) }, "Sou novo(a) aqui")),
+      perks, demo, form, chefNote()),
+    { minimal: true });
+  if (matchMedia("(min-width: 900px)").matches) form.querySelector("input")?.focus(); // no celular o teclado cobriria a tela
+}
+
+/** Senha esquecida: o site não manda e-mail, então o pedido vai pelo WhatsApp do buffet. */
+/** Aceite obrigatório e consentimento de novidades, separados e nunca pré-marcados. */
+function consentBoxes() {
+  const box = (name, ...label) => h("label", { class: "check" },
+    h("input", { type: "checkbox", name }), h("span", null, ...label));
+  return h("div", { class: "consent-boxes" },
+    box("accept_terms", "Li e concordo com os ",
+      h("a", { href: "#/termos", target: "_blank", rel: "noopener" }, "Termos de uso"), " e a ",
+      h("a", { href: "#/privacidade", target: "_blank", rel: "noopener" }, "Política de privacidade"), "."),
+    h("p", { class: "field__error", "data-error-for": "accept_terms", "aria-live": "polite" }),
+    box("marketing_consent", "Quero receber ideias de festa e novidades por notificação (opcional). Posso desligar quando quiser."));
+}
+
+function forgotLink() {
+  const wa = whatsappLink(state.site.phone);
+  const text = encodeURIComponent(`Olá! Esqueci a senha da minha conta no site da ${state.site.business_name}.`);
+  return h("p", { class: "forgot" },
+    wa ? h("a", { href: `${wa}?text=${text}`, target: "_blank", rel: "noopener" }, "Esqueci minha senha")
+      : h("span", { class: "muted" }, "Esqueceu a senha? Chame a gente no WhatsApp ou pelo telefone do rodapé: criamos uma nova para você."));
 }
 
 function renderQuoteForm() {
@@ -1308,7 +1758,7 @@ function renderQuoteForm() {
       h("input", { type: "radio", name: "event_type", value: t, class: "sr-only" }),
       h("span", { class: "tile__icon" }, eventIcon(t)), h("span", null, t))));
 
-  const guests = h("input", { class: "input stepper__input", id: "f-guests", name: "guests", type: "number", min: 1, inputmode: "numeric", placeholder: "0" });
+  const guests = h("input", { class: "input stepper__input", id: "f-guests", name: "guests", type: "number", min: 1, inputmode: "numeric", autocomplete: "off", placeholder: "ex.: 80" });
   const bump = (d) => {
     guests.value = Math.max(1, (Number(guests.value) || 0) + d);
     guests.dispatchEvent(new Event("input"));
@@ -1332,6 +1782,16 @@ function renderQuoteForm() {
   const typeField = h("div", { class: "field" }, h("span", { class: "field__label" }, "Que tipo de evento?"), typeTiles,
     h("p", { class: "field__error", "data-error-for": "event_type" }));
   const dateField = field({ label: "Data do evento", name: "event_date", type: "date", required: true, min: todayISO() });
+  const busyNote = h("p", { class: "field__hint busy-note", role: "status", hidden: true },
+    "Já temos evento marcado nessa data. Ainda dá para pedir o orçamento: a Gracielle confirma se há como atender.");
+  dateField.append(busyNote);
+  dateField.querySelector("input").addEventListener("change", async (e) => {
+    busyNote.hidden = true;
+    if (!e.target.value) return;
+    try {
+      busyNote.hidden = !(await api.get(`/quotes/data-ocupada?data=${e.target.value}`)).busy;
+    } catch { /* sem aviso: o pedido segue normalmente */ }
+  });
   const locationField = field({ label: "Local do evento", name: "location", required: true, placeholder: "Salão, chácara, casa… e a cidade" });
   const detailsField = field({ label: "Conte como você imagina a festa", name: "details", as: "textarea", placeholder: "Cardápio que gosta, restrições alimentares, horário, estilo da festa…", hint: "Opcional, mas ajuda a preparar uma proposta certeira." });
   // Cada item da revisão abre só o campo dele numa aba, sem voltar ao começo.
@@ -1486,7 +1946,7 @@ function renderQuoteForm() {
     h("div", { class: "panel-card panel-card--wide" },
       h("p", { class: "eyebrow" }, `Olá, ${firstName(state.user.name)}`),
       h("h1", null, "Pedir orçamento"),
-      form));
+      form), { form: true });
 }
 
 /* ===================== 6. Área do cliente e conversa ===================== */
@@ -1502,7 +1962,8 @@ const STATUS = {
 const statusPill = (s) => h("span", { class: `status status--${s}` }, STATUS[s] || s);
 
 function quoteItem(q, href, active, showClient) {
-  return h("a", { class: `quote-item${q.unread ? " has-unread" : ""}`, href, "aria-current": active ? "true" : null },
+  const isNew = showClient && q.status === "novo"; // painel: pedido que ainda espera a primeira resposta
+  return h("a", { class: `quote-item${q.unread ? " has-unread" : ""}${isNew ? " quote-item--new" : ""}`, href, "aria-current": active ? "true" : null },
     h("div", null,
       h("p", { class: "quote-item__title" }, showClient ? q.client.name : q.event_type, statusPill(q.status)),
       h("p", { class: "quote-item__meta" },
@@ -1520,6 +1981,7 @@ async function renderAccount(openId) {
   document.title = `Minha conta | ${state.site.business_name}`;
   const area = h("div", { class: "wrap account" }, loading());
   fill(root(), header(), h("main", { id: "conteudo" }, area));
+  pushInvite();
 
   if (openId) {
     const chat = await chatView(openId, { back: "#/conta" });
@@ -1535,20 +1997,172 @@ async function renderAccount(openId) {
     return;
   }
   const u = state.user;
+  const owner = firstName(state.site.owner_name, "a equipe");
+  const open = quotes.filter((q) => q.status !== "fechado" && q.status !== "nao_fechado");
+  const unread = quotes.reduce((n, q) => n + (q.unread || 0), 0);
+  const today = todayISO();
+  const next = quotes
+    .filter((q) => q.status !== "nao_fechado" && q.event_date >= today)
+    .sort((a, b) => a.event_date.localeCompare(b.event_date))[0];
+  const daysTo = (iso) => Math.round((isoDate(iso) - isoDate(today)) / 86400000);
+  const stat = (value, label) => h("div", { class: "acc-stat" }, h("strong", null, value), h("span", null, label));
+
   fill(area,
-    h("div", { class: "account__head" },
-      h("div", null, h("p", { class: "eyebrow" }, "Minha conta"), h("h1", null, `Olá, ${u.name.split(" ")[0]}`)),
-      h("div", { style: "display:flex;gap:10px;flex-wrap:wrap" },
-        h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: editProfile }, "Meus dados"),
-        h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => session.logout() }, "Sair"),
-        h("a", { class: "btn btn--primary btn--small", href: "#/orcamento" }, "Novo pedido"))),
-    pushCard(),
-    h("section", { "aria-labelledby": "t-pedidos", style: "display:grid;gap:14px" },
-      h("h2", { id: "t-pedidos", style: "font-size:26px" }, "Meus pedidos de orçamento"),
-      quotes.length
-        ? h("div", { class: "quote-list" }, quotes.map((q) => quoteItem(q, `#/conta/pedidos/${q.id}`)))
-        : h("div", { class: "empty" }, "Você ainda não pediu nenhum orçamento.",
-          h("a", { class: "btn btn--primary", href: "#/orcamento" }, "Agendar evento"))));
+    h("section", { class: "acc-hero", "aria-labelledby": "t-ola" },
+      h("div", { class: "acc-hero__text" },
+        h("h1", { id: "t-ola" }, `Olá, ${firstName(u.name)}`),
+        h("p", null, quotes.length
+          ? `Acompanhe aqui o andamento dos seus pedidos e converse direto com ${owner}.`
+          : `Peça um orçamento e converse direto com ${owner}. Tudo fica registrado aqui.`),
+        h("a", { class: "btn btn--copper", href: "#/orcamento" }, "Pedir novo orçamento")),
+      h("div", { class: "acc-hero__stats" },
+        stat(String(open.length), open.length === 1 ? "pedido em andamento" : "pedidos em andamento"),
+        stat(String(unread), unread === 1 ? "mensagem nova" : "mensagens novas"),
+        stat(next ? isoDate(next.event_date).toLocaleDateString("pt-BR", { day: "numeric", month: "short", timeZone: "UTC" }).replace(".", "") : "–", next ? (daysTo(next.event_date) === 0 ? "seu evento é hoje" : `próximo evento, em ${plural(daysTo(next.event_date), "dia", "dias")}`) : "nenhum evento marcado"))),
+
+    h("div", { class: "acc-grid" },
+      h("section", { class: "acc-main", "aria-labelledby": "t-pedidos" },
+        h("h2", { id: "t-pedidos" }, "Meus pedidos de orçamento"),
+        quotes.length
+          ? h("div", { class: "quote-list" }, quotes.map((q) => clientQuote(q, `#/conta/pedidos/${q.id}`)))
+          : h("div", { class: "empty" }, "Você ainda não pediu nenhum orçamento.",
+            h("a", { class: "btn btn--primary", href: "#/orcamento" }, "Agendar evento"))),
+
+      h("aside", { class: "acc-side", "aria-label": "Sua conta" },
+        h("section", { class: "profile-card", "aria-labelledby": "t-perfil" },
+          h("div", { class: "profile-card__who" },
+            h("span", { class: "profile-card__avatar", "aria-hidden": "true" }, u.name.charAt(0).toUpperCase()),
+            h("div", null, h("h2", { id: "t-perfil" }, u.name), h("p", null, "Cliente"))),
+          h("dl", { class: "profile-card__info" },
+            h("div", null, h("dt", null, "E-mail"), h("dd", null, u.email)),
+            u.phone && h("div", null, h("dt", null, "WhatsApp"), h("dd", null, u.phone)),
+            u.city && h("div", null, h("dt", null, "Cidade"), h("dd", null, u.city))),
+          h("div", { class: "profile-card__actions" },
+            h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: editProfile }, "Editar dados"),
+            h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: changePassword }, "Trocar senha"),
+            h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => session.logout() }, "Sair"))),
+        pushCard(),
+        privacyCard())));
+}
+
+const QUOTE_STEPS = ["Enviado", "Conversa", "Proposta", "Fechado"];
+const QUOTE_STEP_AT = { novo: 0, em_conversa: 1, proposta_enviada: 2, fechado: 3 };
+
+/** Cartão de um pedido na área do cliente: data do evento, etapa do andamento e última mensagem. */
+function clientQuote(q, href) {
+  const d = isoDate(q.event_date);
+  const step = QUOTE_STEP_AT[q.status];
+  return h("a", { class: `cq${q.unread ? " has-unread" : ""}`, href },
+    h("div", { class: "cq__date", "aria-hidden": "true" },
+      h("strong", null, String(d.getUTCDate()).padStart(2, "0")),
+      h("span", null, d.toLocaleDateString("pt-BR", { month: "short", timeZone: "UTC" }).replace(".", "")),
+      h("small", null, String(d.getUTCFullYear()))),
+    h("div", { class: "cq__body" },
+      h("p", { class: "cq__title" }, q.event_type, statusPill(q.status)),
+      h("p", { class: "cq__meta" }, [fmtDate(q.event_date), plural(q.guests, "convidado", "convidados"), q.location].filter(Boolean).join(" · ")),
+      step !== undefined && h("ol", { class: "cq__steps", "aria-label": `Etapa ${step + 1} de 4: ${QUOTE_STEPS[step]}` },
+        QUOTE_STEPS.map((name, n) => h("li", { class: n < step ? "is-done" : n === step ? "is-current" : "", "aria-hidden": "true" }, name))),
+      h("p", { class: "cq__last" }, q.last_message || "Ainda sem mensagens.")),
+    h("div", { class: "cq__side" },
+      q.unread ? h("span", { class: "badge", "aria-label": plural(q.unread, "mensagem nova", "mensagens novas") }, q.unread) : null,
+      h("span", { class: "cq__go" }, relative(q.last_message_at), h("em", null, "Abrir conversa"))));
+}
+
+/** Resumo do pedido e da conversa para imprimir ou salvar em PDF (sem biblioteca: usa a impressão do navegador). */
+function printQuote(quote) {
+  const sheet = h("div", { class: "print-sheet" },
+    h("h1", null, `${state.site.business_name} · Pedido de orçamento`),
+    h("p", null, h("b", null, quote.event_type), ` em ${fmtDate(quote.event_date)} · ${plural(quote.guests, "convidado", "convidados")} · ${quote.location}`),
+    quote.budget && h("p", null, `Investimento previsto: ${quote.budget}`),
+    h("p", null, "Situação: ", STATUS[quote.status] || quote.status),
+    quote.details && h("p", { style: "white-space:pre-wrap" }, quote.details),
+    h("h2", null, "Conversa"),
+    quote.messages.filter((m) => m.body).map((m) => h("p", { class: "print-sheet__msg" },
+      h("b", null, `${m.from_owner ? firstName(state.site.owner_name, "Buffet") : "Cliente"} · ${new Date(m.created_at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}: `), m.body)),
+    h("p", { class: "print-sheet__foot" }, `Gerado em ${new Date().toLocaleDateString("pt-BR")}. Valores e condições valem só quando confirmados pelo buffet.`));
+  document.body.append(sheet);
+  document.body.classList.add("is-printing");
+  const done = () => { sheet.remove(); document.body.classList.remove("is-printing"); window.removeEventListener("afterprint", done); };
+  window.addEventListener("afterprint", done);
+  window.print();
+}
+
+function withdrawQuote(quote, onDone) {
+  openModal("Desistir do pedido?", (close) => h("div", { class: "form" },
+    h("p", null, "O pedido será encerrado e a Gracielle recebe um aviso. Se mudar de ideia, é só abrir um novo pedido."),
+    h("p", { class: "form__error", role: "alert", tabindex: "-1" }),
+    h("div", { class: "form__actions" },
+      h("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Voltar"),
+      h("button", { class: "btn btn--primary", type: "button", onclick: async (e) => {
+        e.currentTarget.disabled = true;
+        try {
+          await api.post(`/quotes/${quote.id}/desistir`);
+          close();
+          toast("Pedido encerrado.");
+          onDone();
+        } catch (err) {
+          e.currentTarget.disabled = false;
+          e.currentTarget.closest(".form").querySelector(".form__error").textContent = err.message;
+        }
+      } }, "Desistir do pedido"))));
+}
+
+/** Direitos do titular: novidades, baixar os dados e excluir a conta. */
+function privacyCard() {
+  const u = state.user;
+  const news = h("input", { type: "checkbox", checked: u.marketing_consent });
+  news.addEventListener("change", async () => {
+    try {
+      state.user = await api.patch("/auth/me", { marketing_consent: news.checked });
+      toast(news.checked ? "Pronto, você vai receber as novidades." : "Novidades desligadas.");
+    } catch (err) {
+      news.checked = !news.checked;
+      toast(err.message, "error");
+    }
+  });
+  const download = async () => {
+    try {
+      const data = await api.get("/auth/me/export");
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+      const a = h("a", { href: url, download: "meus-dados.json" });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  };
+  return h("section", { class: "privacy-card", "aria-labelledby": "t-priv" },
+    h("h2", { id: "t-priv", style: "font-size:22px" }, "Privacidade e meus dados"),
+    h("label", { class: "check" }, news, h("span", null, "Receber ideias de festa e novidades por notificação")),
+    h("div", { class: "privacy-card__actions" },
+      h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: download }, "Baixar meus dados"),
+      h("button", { class: "btn btn--ghost btn--small btn--danger", type: "button", onclick: deleteAccount }, "Excluir minha conta")),
+    h("p", { class: "muted", style: "font-size:14px" }, "Veja como cuidamos dos seus dados na ", h("a", { href: "#/privacidade" }, "Política de privacidade"), "."));
+}
+
+function deleteAccount() {
+  openModal("Excluir minha conta", (close) => {
+    const form = h("form", { class: "form", novalidate: true },
+      h("p", { class: "form__error", role: "alert", tabindex: "-1" }),
+      h("p", null, "Isto apaga a sua conta, os pedidos de orçamento, as conversas, as fotos enviadas e os comentários. Não dá para desfazer."),
+      passwordField({ label: "Digite a sua senha para confirmar", name: "password", autocomplete: "current-password", required: true }),
+      h("div", { class: "form__actions" },
+        h("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Cancelar"),
+        h("button", { class: "btn btn--primary", type: "submit" }, "Excluir para sempre")));
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      submitting(form, async () => {
+        await api.post("/auth/me/delete", { password: formValues(form).password });
+        close();
+        session.clear();
+        toast("Conta excluída.");
+        go("/");
+      });
+    });
+    return form;
+  });
 }
 
 function editProfile() {
@@ -1571,6 +2185,36 @@ function editProfile() {
         state.user = await api.patch("/auth/me", formValues(form));
         close();
         toast("Dados atualizados.");
+      });
+    });
+    return form;
+  });
+}
+
+function changePassword() {
+  openModal("Trocar senha", (close) => {
+    const form = h("form", { class: "form", novalidate: true },
+      h("p", { class: "form__error", role: "alert", tabindex: "-1" }),
+      h("input", { type: "email", name: "username", value: state.user.email, autocomplete: "username", hidden: true }),
+      field({ label: "Senha atual", name: "current_password", type: "password", autocomplete: "current-password", required: true }),
+      field({ label: "Nova senha", name: "new_password", type: "password", autocomplete: "new-password", required: true, minlength: 8, hint: "Pelo menos 8 caracteres." }),
+      field({ label: "Repita a nova senha", name: "confirm", type: "password", autocomplete: "new-password", required: true }),
+      h("p", { class: "muted", style: "font-size:14px" }, "Os outros aparelhos em que você entrou vão sair da conta."),
+      h("div", { class: "form__actions" },
+        h("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Cancelar"),
+        h("button", { class: "btn btn--primary", type: "submit" }, "Trocar senha")));
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const { current_password, new_password, confirm } = formValues(form);
+      if (new_password !== confirm) {
+        showErrors(form, { errors: [{ field: "confirm", message: "As duas senhas não são iguais." }] });
+        return;
+      }
+      submitting(form, async () => {
+        const data = await api.post("/auth/me/password", { current_password, new_password });
+        api.token = data.access_token;
+        close();
+        toast("Senha trocada.");
       });
     });
     return form;
@@ -1611,11 +2255,20 @@ async function chatView(quoteId, { back, onStatus } = {}) {
         if (stick) body.scrollTop = body.scrollHeight; // a foto carregou depois: continua no fim
       });
     }
-    body.append(h("div", { class: `bubble ${mine ? "bubble--me" : "bubble--them"}${photo ? " bubble--photo" : ""}` },
-      !mine && h("span", { class: "bubble__who" }, m.from_owner ? state.site.owner_name || state.site.business_name : quote.client.name),
+    const who = m.from_owner ? state.site.owner_name || state.site.business_name : quote.client.name;
+    const bubble = h("div", { class: `bubble ${mine ? "bubble--me" : "bubble--them"}${photo ? " bubble--photo" : ""}` },
+      !mine && h("span", { class: "bubble__who" }, who),
       photo,
       m.body && h("span", null, m.body),
-      h("time", { datetime: m.created_at }, TIME.format(date))));
+      h("time", { datetime: m.created_at }, TIME.format(date)));
+    if (mine) {
+      body.append(bubble);
+    } else {
+      const avatar = m.from_owner && state.site.owner_image_id
+        ? h("img", { class: "msg__avatar", src: media(state.site.owner_image_id), alt: "" })
+        : h("span", { class: "msg__avatar", "aria-hidden": "true" }, (who || "?").charAt(0).toUpperCase());
+      body.append(h("div", { class: "msg" }, avatar, bubble));
+    }
   };
   const photos = [];
   let stick = true; // a conversa está no fim (as fotos que chegarem mantêm o fim à vista)
@@ -1763,7 +2416,7 @@ async function chatView(quoteId, { back, onStatus } = {}) {
     });
     return select;
   };
-  const agendaSlot = h("div");
+  const agendaSlot = h("div", { class: "agenda-slot" });
   const applyUpdate = (updated, { silent = false } = {}) => {
     const changed = updated.status !== quote.status;
     quote.status = updated.status;
@@ -1787,12 +2440,27 @@ async function chatView(quoteId, { back, onStatus } = {}) {
     back && h("a", { class: "back", href: back }, icon("left"), owner ? "Todos os pedidos" : "Meus pedidos"),
     h("div", { class: "chat__title" },
       h("h2", null, owner ? quote.client.name : `Pedido de orçamento · ${quote.event_type}`), statusSlot),
-    h("details", { class: "chat__details", open: window.innerWidth > 700 },
+    h("details", { class: "chat__details", open: window.innerWidth > 700 && window.innerHeight > 900 },
       h("summary", null, "Detalhes do pedido"),
       h("div", null, facts,
-        quote.details && h("p", { style: "font-size:14px;color:var(--ink-soft);white-space:pre-wrap" }, quote.details))));
+        quote.details && h("p", { style: "font-size:14px;color:var(--ink-soft);white-space:pre-wrap" }, quote.details),
+        owner && quoteFinanceLink(quote),
+        h("div", { class: "quote-tools" },
+          h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => printQuote(quote) }, "Imprimir ou salvar em PDF"),
+          !owner && !["fechado", "nao_fechado"].includes(quote.status) && h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => withdrawQuote(quote, () => { quote.status = "nao_fechado"; statusSlot.replaceChildren(statusControl()); onStatus?.(); }) }, "Desistir do pedido")))));
 
-  const chat = h("section", { class: "chat", "aria-label": "Conversa do pedido" }, head, body, compose);
+  const replies = h("div", { class: "chat__replies", role: "group", "aria-label": "Respostas prontas", hidden: true });
+  if (owner) {
+    api.get("/admin/quick-replies").then((list) => {
+      replies.replaceChildren(...list.map((r) => h("button", { class: "chip", type: "button", title: r.text, onclick: () => {
+        text.value = text.value.trim() ? `${text.value.trim()}\n${r.text}` : r.text;
+        text.dispatchEvent(new Event("input"));
+        text.focus();
+      } }, r.title)));
+      replies.hidden = !list.length;
+    }).catch(() => {});
+  }
+  const chat = h("section", { class: "chat", "aria-label": "Conversa do pedido" }, head, body, replies, compose);
   chat.addEventListener("dragover", (e) => {
     if (![...e.dataTransfer.types].includes("Files")) return;
     e.preventDefault();
@@ -1836,7 +2504,11 @@ async function chatView(quoteId, { back, onStatus } = {}) {
   });
 
   const wrapper = h("div", { style: "display:grid;gap:14px;min-width:0" });
-  if (owner) wrapper.append(clientCard(quote.client), agendaSlot);
+  if (owner) {
+    // No celular os dados ficam recolhidos: a conversa aparece logo, sem rolar a tela.
+    wrapper.append(h("details", { class: "client-details", open: matchMedia("(min-width: 900px)").matches },
+      h("summary", null, `Dados do cliente · ${quote.client.name}`), clientCard(quote.client)), agendaSlot);
+  }
   wrapper.append(chat);
   return wrapper;
 }
@@ -1965,7 +2637,7 @@ function clientCard(c) {
 
 const ADMIN_TABS = [
   ["pedidos", "Orçamentos", "#/painel"],
-  ["resultados", "Resultados", "#/painel/resultados"],
+  ["gestao", "Gestão", "#/painel/gestao"],
   ["portfolio", "Portfólio", "#/painel/portfolio"],
   ["site", "Textos e fotos do site", "#/painel/site"],
   ["clientes", "Clientes", "#/painel/clientes"],
@@ -1976,7 +2648,7 @@ async function renderAdmin(tab, openId) {
   if (!state.user) return go(`/entrar?volta=${encodeURIComponent(currentPath())}`);
   if (!isOwner()) return go("/conta");
   document.title = `Painel | ${state.site.business_name}`;
-  const main = h("div", { class: "admin__main" }, loading());
+  const main = h("main", { class: "admin__main" }, loading());
   const badge = h("span", { class: "badge", "data-unread": true });
   paintBadge(badge);
   fill(root(), header(), h("div", { class: "admin", id: "conteudo" },
@@ -1984,9 +2656,11 @@ async function renderAdmin(tab, openId) {
       h("p", { class: "eyebrow" }, "Painel"),
       ADMIN_TABS.map(([key, label, href]) => h("a", { href, "aria-current": key === tab ? "page" : null }, label, key === "pedidos" && badge)),
       h("a", { href: "#/" }, "Ver o site"),
+      h("a", { href: "#", onclick: (e) => { e.preventDefault(); changePassword(); } }, "Trocar senha"),
       h("a", { href: "#", onclick: (e) => { e.preventDefault(); session.logout(); } }, "Sair")),
     main));
-  const views = { pedidos: adminQuotes, resultados: adminResults, portfolio: adminPortfolio, site: adminSite, clientes: adminClients, notificacoes: adminPush };
+  pushInvite();
+  const views = { pedidos: adminQuotes, gestao: adminGestao, portfolio: adminPortfolio, site: adminSite, clientes: adminClients, notificacoes: adminPush };
   await views[tab](main, openId);
 }
 
@@ -1995,20 +2669,20 @@ async function renderAdmin(tab, openId) {
 const adminFilters = { status: "", q: "" };
 
 async function adminQuotes(main, openId) {
-  const list = h("div", { class: "inbox__list", role: "list" }, loading());
+  const list = h("div", { class: "inbox__list" }, loading());
   const chatArea = h("div", { class: "inbox__chat" },
     h("div", { class: "placeholder" }, h("div", null, icon("chat"), h("p", null, "Escolha um pedido para ver a conversa e os dados do cliente."))));
   const status = h("select", { class: "input", "aria-label": "Filtrar por situação" },
     h("option", { value: "" }, "Todas as situações"),
     Object.entries(STATUS).map(([v, label]) => h("option", { value: v, selected: v === adminFilters.status }, label)));
-  const search = h("input", { class: "input", type: "search", placeholder: "Buscar cliente", "aria-label": "Buscar cliente", value: adminFilters.q });
+  const search = h("input", { class: "input", type: "search", autocomplete: "off", spellcheck: false, placeholder: "Buscar cliente", "aria-label": "Buscar cliente", value: adminFilters.q });
   const inbox = h("div", { class: `inbox${openId ? " has-open" : ""}` },
     h("div", { style: "display:grid;gap:12px;align-content:start;min-width:0" }, h("div", { class: "inbox__filters" }, status, search), list),
     chatArea);
 
   fill(main,
     h("div", { class: "admin__head" },
-      h("div", null, h("p", { class: "eyebrow" }, "Painel"), h("h1", null, "Pedidos de orçamento"))),
+      h("div", null, h("h1", null, "Pedidos de orçamento"))),
     inbox);
 
   async function load() {
@@ -2093,7 +2767,7 @@ async function adminPortfolio(main) {
   const list = h("div", { class: "admin-events" }, loading());
   fill(main,
     h("div", { class: "admin__head" },
-      h("div", null, h("p", { class: "eyebrow" }, "Painel"), h("h1", null, "Portfólio")),
+      h("div", null, h("h1", null, "Portfólio")),
       h("button", { class: "btn btn--primary", type: "button", onclick: () => eventEditor(null, load) }, "Publicar evento")),
     h("p", { class: "muted" }, "Os eventos aparecem no site em ordem de data, do mais recente para o mais antigo. A primeira foto de cada evento é a capa."),
     list);
@@ -2176,9 +2850,15 @@ function eventEditor(event, onSaved) {
         thumbs,
         uploader({
           onFiles: async (files, busy) => {
-            const ids = await uploadFiles(files, (n, total) => busy(`Enviando ${n} de ${total}…`));
-            photos.push(...ids);
-            drawThumbs();
+            const submit = form.querySelector('[type="submit"]');
+            submit.disabled = true; // publicar agora deixaria de fora as fotos ainda subindo
+            try {
+              const ids = await uploadFiles(files, (n, total) => busy(`Enviando ${n} de ${total}…`));
+              photos.push(...ids);
+              drawThumbs();
+            } finally {
+              submit.disabled = false;
+            }
           },
         }),
         h("p", { class: "field__error", "data-error-for": "image_ids" })),
@@ -2210,6 +2890,7 @@ async function adminSite(main) {
   let s;
   try {
     s = state.site = await api.get("/site");
+    s.quick_replies = await api.get("/admin/quick-replies");
   } catch (err) {
     fill(main, h("div", { class: "empty" }, err.message));
     return;
@@ -2296,7 +2977,7 @@ async function adminSite(main) {
 
   fill(main,
     h("div", { class: "admin__head" },
-      h("div", null, h("p", { class: "eyebrow" }, "Painel"), h("h1", null, "Textos e fotos do site")),
+      h("div", null, h("h1", null, "Textos e fotos do site")),
       h("a", { class: "btn btn--ghost", href: "#/", target: "_blank" }, "Ver o site")),
 
     textForm("Capa", [
@@ -2336,6 +3017,36 @@ async function adminSite(main) {
     ]),
     h("div", { class: "box" }, h("h2", null, "Foto da história"), imageField("Foto da seção Nossa história", "history_image_id")),
 
+    listEditor({
+      title: "O que está incluído", key: "included", save,
+      intro: "Aparece no início do site, em cartões com ✓. Ex.: cardápio, equipe, louças, montagem.",
+      fields: [["title", "Item", 80], ["text", "Explicação curta (opcional)", 300]],
+      addLabel: "Adicionar item", suggestions: SUGGESTED.included,
+    }),
+    listEditor({
+      title: "Depoimentos de clientes", key: "testimonials", save,
+      intro: "Use só depoimentos reais, com a autorização da pessoa. Aparecem no início do site.",
+      fields: [["name", "Nome (ex.: Júlia e Rafael)", 80], ["event", "Festa (ex.: Casamento)", 80], ["text", "O que a pessoa disse", 600, "textarea"]],
+      addLabel: "Adicionar depoimento",
+    }),
+    listEditor({
+      title: "Perguntas frequentes", key: "faq", save,
+      intro: "As dúvidas que os clientes mais mandam. Aparecem no início do site, antes do convite final.",
+      fields: [["question", "Pergunta", 200], ["answer", "Resposta", 1500, "textarea"]],
+      addLabel: "Adicionar pergunta", suggestions: SUGGESTED.faq,
+    }),
+
+    listEditor({
+      title: "Respostas prontas (só você vê)", key: "quick_replies",
+      save: async (changes, message) => {
+        state.site.quick_replies = await api.put("/admin/quick-replies", { items: changes.quick_replies });
+        toast(message);
+      },
+      intro: "Frases que você insere na conversa com um clique. Edite o texto depois de inserir, se precisar.",
+      fields: [["title", "Nome do botão (ex.: Data livre)", 40], ["text", "Mensagem", 1000, "textarea"]],
+      addLabel: "Adicionar resposta",
+    }),
+
     textForm("Contato", [
       h("div", { class: "form__row" },
         field({ label: "Telefone / WhatsApp", name: "phone", value: s.phone }),
@@ -2343,7 +3054,77 @@ async function adminSite(main) {
       h("div", { class: "form__row" },
         field({ label: "Instagram (sem @)", name: "instagram", value: s.instagram }),
         field({ label: "Cidade", name: "city", value: s.city })),
+      h("div", { class: "form__row" },
+        field({ label: "Razão social", name: "legal_name", value: s.legal_name }),
+        field({ label: "CNPJ", name: "cnpj", value: s.cnpj, placeholder: "00.000.000/0000-00" })),
+      field({ label: "Endereço completo", name: "address", value: s.address, hint: "A lei exige a identificação da empresa em site de quem vende. Aparece no rodapé e nas páginas de privacidade e termos." }),
     ], "Aparece no rodapé do site."));
+}
+
+/* Pontos de partida para a Gracielle ajustar (depoimentos não: precisam ser reais). */
+const SUGGESTED = {
+  faq: [
+    { question: "Com quanto tempo de antecedência devo reservar?", answer: "Para casamentos e festas grandes, o ideal é de 4 a 6 meses. Eventos menores costumam dar certo com 30 dias. Pergunte pela sua data!" },
+    { question: "Vocês atendem fora da cidade?", answer: "Sim. Atendemos a cidade e a região; para locais mais distantes, o deslocamento da equipe entra no orçamento." },
+    { question: "Dá para fazer uma degustação?", answer: "Sim. Depois de fechar o cardápio, marcamos uma degustação para você provar e ajustar os pratos." },
+    { question: "Existe um número mínimo de convidados?", answer: "Conte sobre o evento: a gente vê o que é possível para o seu número de convidados." },
+  ],
+  included: [
+    { title: "Cardápio sob medida", text: "Montado com você, provado na degustação." },
+    { title: "Equipe de serviço", text: "Garçons e copeiros durante toda a festa." },
+    { title: "Louças e talheres", text: "Pratos, copos, talheres e utensílios de serviço." },
+    { title: "Montagem da mesa", text: "Mesa posta e decoração do buffet e dos doces." },
+  ],
+};
+
+/** Editor de uma lista do site (perguntas, depoimentos, itens): adicionar, ordenar, tirar. */
+function listEditor({ title, intro, key, fields, addLabel, suggestions, save }) {
+  let items = (state.site[key] || []).map((item) => ({ ...item }));
+  const rows = h("div", { class: "list-editor" });
+  const form = h("form", { class: "box", novalidate: true });
+
+  const draw = () => {
+    fill(rows, items.length ? items.map((item, i) => h("fieldset", { class: "list-editor__row" },
+      h("legend", { class: "sr-only" }, `${title}: item ${i + 1}`),
+      h("div", { class: "form" }, fields.map(([name, label, max, as]) => {
+        const f = field({ label, name: `${key}.${i}.${name}`, as: as || "input", value: item[name] || "", maxlength: max });
+        f.querySelector("input, textarea").addEventListener("input", (e) => (item[name] = e.target.value));
+        return f;
+      })),
+      h("div", { class: "list-editor__tools" },
+        h("button", { class: "btn btn--ghost btn--small", type: "button", disabled: i === 0, "aria-label": "Subir", onclick: () => move(i, -1) }, icon("up")),
+        h("button", { class: "btn btn--ghost btn--small", type: "button", disabled: i === items.length - 1, "aria-label": "Descer", onclick: () => move(i, 1) }, icon("down")),
+        h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => { items.splice(i, 1); draw(); } }, icon("trash"), " Tirar"))))
+      : h("p", { class: "muted" }, "Nada aqui ainda: enquanto a lista estiver vazia, esta parte não aparece no site."));
+  };
+  const move = (i, d) => {
+    [items[i], items[i + d]] = [items[i + d], items[i]];
+    draw();
+  };
+  draw();
+
+  fill(form,
+    h("div", { class: "box__head" }, h("h2", null, title)),
+    h("p", { class: "muted", style: "font-size:14px;margin-top:-8px" }, intro),
+    h("p", { class: "form__error", role: "alert", tabindex: "-1" }),
+    rows,
+    h("div", { class: "form__actions", style: "justify-content:space-between;flex-wrap:wrap" },
+      h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" },
+        h("button", { class: "btn btn--ghost", type: "button", disabled: items.length >= 12, onclick: () => { items.push({}); draw(); } }, addLabel),
+        suggestions && !items.length && h("button", { class: "btn btn--ghost", type: "button", onclick: (e) => { items = suggestions.map((x) => ({ ...x })); draw(); e.currentTarget.remove(); } }, "Começar com sugestões")),
+      h("button", { class: "btn btn--primary", type: "submit" }, "Salvar")));
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const clean = items
+      .map((item) => Object.fromEntries(fields.map(([name]) => [name, (item[name] || "").trim()])))
+      .filter((item) => Object.values(item).some(Boolean));
+    submitting(form, async () => {
+      await save({ [key]: clean }, `${title}: salvo.`);
+      items = (state.site[key] || []).map((item) => ({ ...item }));
+      draw();
+    });
+  });
+  return form;
 }
 
 /* ---------- Clientes ---------- */
@@ -2364,9 +3145,11 @@ async function adminPush(main) {
   const stat = (n, label) => h("div", { class: "push-stat" }, h("strong", null, NUMBER.format(n)), h("span", null, label));
   fill(main,
     h("div", { class: "admin__head" },
-      h("div", null, h("p", { class: "eyebrow" }, "Painel"), h("h1", null, "Notificações"))),
+      h("div", null, h("h1", null, "Notificações"))),
     h("p", { class: "muted", style: "max-width:720px" },
       `Os clientes que ativam as notificações recebem ${plural(d.per_day, "mensagem", "mensagens")} por dia, em horários sorteados entre ${d.start_hour}h e ${d.end_hour}h (horário de Brasília). Depois das ${d.end_hour}h nada é enviado.`),
+    h("p", { class: "muted", style: "max-width:720px" },
+      "Os avisos da conversa chegam na hora, a qualquer horário: você recebe quando chega um pedido de orçamento ou uma mensagem de cliente, e o cliente recebe quando você responde."),
     h("div", { class: "push-stats" },
       stat(d.clients, d.clients === 1 ? "cliente com notificações" : "clientes com notificações"),
       stat(d.devices, d.devices === 1 ? "aparelho" : "aparelhos"),
@@ -2393,12 +3176,43 @@ function fillPlaceholders(text) {
     .replaceAll("{chef}", firstName(state.site.owner_name, "equipe"));
 }
 
+/** Cliente esqueceu a senha: gera uma provisória para mandar pelo WhatsApp. */
+function resetClientPassword(c) {
+  openModal(`Nova senha para ${firstName(c.name)}`, (close) => {
+    const body = h("div", { class: "form" },
+      h("p", null, `A senha atual de ${c.name} deixa de valer e a pessoa sai da conta em todos os aparelhos. Depois de entrar, ela pode trocar em Minha conta → Trocar senha.`),
+      h("div", { class: "form__actions" },
+        h("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Cancelar"),
+        h("button", {
+          class: "btn btn--primary", type: "button",
+          onclick: async (e) => {
+            e.currentTarget.disabled = true;
+            try {
+              const { password } = await api.post(`/admin/clients/${c.id}/password`);
+              const wa = whatsappLink(c.phone);
+              const text = encodeURIComponent(`Olá, ${firstName(c.name)}! Sua senha provisória no site da ${state.site.business_name} é: ${password}\nDepois de entrar, troque em Minha conta → Trocar senha.`);
+              fill(body,
+                h("p", null, "Senha provisória criada:"),
+                h("p", { class: "temp-password" }, password),
+                h("div", { class: "form__actions" },
+                  h("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Fechar"),
+                  wa && h("a", { class: "btn btn--primary", href: `${wa}?text=${text}`, target: "_blank", rel: "noopener" }, "Enviar pelo WhatsApp")));
+            } catch (err) {
+              toast(err.message, "error");
+              close();
+            }
+          },
+        }, "Criar senha provisória")));
+    return body;
+  });
+}
+
 async function adminClients(main) {
   const area = h("div", null, loading());
-  const search = h("input", { class: "input", type: "search", placeholder: "Buscar por nome, e-mail ou cidade", "aria-label": "Buscar cliente", style: "max-width:420px" });
+  const search = h("input", { class: "input", type: "search", autocomplete: "off", spellcheck: false, placeholder: "Buscar por nome, e-mail ou cidade", "aria-label": "Buscar cliente", style: "max-width:420px" });
   fill(main,
     h("div", { class: "admin__head" },
-      h("div", null, h("p", { class: "eyebrow" }, "Painel"), h("h1", null, "Clientes cadastrados"))),
+      h("div", null, h("h1", null, "Clientes cadastrados"))),
     search, area);
 
   async function load() {
@@ -2406,7 +3220,7 @@ async function adminClients(main) {
       const clients = await api.get("/admin/clients", { q: search.value.trim() });
       fill(area, clients.length
         ? h("div", { class: "table-wrap" }, h("table", null,
-          h("thead", null, h("tr", null, ["Nome", "Contato", "Cidade", "Cadastro", "Pedidos"].map((t) => h("th", { scope: "col" }, t)))),
+          h("thead", null, h("tr", null, ["Nome", "Contato", "Cidade", "Cadastro", "Pedidos", "Senha"].map((t) => h("th", { scope: "col" }, t)))),
           h("tbody", null, clients.map((c) => {
             const wa = whatsappLink(c.phone);
             return h("tr", null,
@@ -2417,7 +3231,8 @@ async function adminClients(main) {
               h("td", null, DATE_SHORT.format(new Date(c.created_at))),
               h("td", null, c.quotes
                 ? h("a", { href: "#/painel", onclick: () => { adminFilters.q = c.email; adminFilters.status = ""; } }, plural(c.quotes, "pedido", "pedidos"))
-                : h("span", { class: "muted" }, "Nenhum")));
+                : h("span", { class: "muted" }, "Nenhum")),
+              h("td", null, h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => resetClientPassword(c) }, "Nova senha")));
           }))))
         : h("div", { class: "empty" }, search.value ? "Nenhum cliente encontrado." : "Os clientes que criarem conta aparecem aqui."));
     } catch (err) {

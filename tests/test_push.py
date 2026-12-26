@@ -145,6 +145,7 @@ def test_random_times_never_leave_the_window(app, client, settings, seed):
 def test_scheduled_messages_go_only_to_clients_inside_the_window(
     app, client, settings, ana, owner, outbox
 ):
+    client.patch("/auth/me", json={"marketing_consent": True}, headers=ana)  # aceita novidades
     client.post("/push/devices", json=device(), headers=ana)
     client.post("/push/devices", json=device("https://fcm.googleapis.com/x/gone"), headers=ana)
     client.post("/push/devices", json=device("https://web.push.apple.com/owner"), headers=owner)
@@ -184,3 +185,114 @@ def test_messages_fit_a_notification():
     for message in MESSAGES:
         assert len(message.title) <= 50, message.key
         assert len(message.body) <= 120, message.key
+
+
+def test_new_quote_and_messages_alert_the_other_side(api, client, ana, owner, outbox):
+    phone_of_ana = device("https://fcm.googleapis.com/fcm/send/ana")
+    phone_of_owner = device("https://fcm.googleapis.com/fcm/send/dona")
+    assert client.post("/push/devices", json=phone_of_ana, headers=ana).status_code == 201
+    assert client.post("/push/devices", json=phone_of_owner, headers=owner).status_code == 201
+
+    quote = api.quote(ana)
+    endpoint, payload = outbox[-1]
+    assert endpoint.endswith("/dona")
+    assert payload["title"] == "Novo pedido de orçamento: Casamento"
+    assert payload["body"] == "Ana · 20/03/2030 · 120 convidados"
+    assert payload["url"] == f"/#/painel/pedidos/{quote['id']}"
+    assert payload["urgency"] == "normal"
+
+    api.say(ana, quote["id"], "Vocês fazem   mesa de doces?")
+    endpoint, payload = outbox[-1]
+    assert endpoint.endswith("/dona")
+    assert payload["title"] == "Mensagem de Ana"
+    assert payload["body"] == "Vocês fazem mesa de doces?"
+
+    before = len(outbox)
+    api.say(owner, quote["id"], "Fazemos sim! " + "x" * 200)
+    assert len(outbox) == before + 1  # só o cliente: a administração não avisa a si mesma
+    endpoint, payload = outbox[-1]
+    assert endpoint.endswith("/ana")
+    assert payload["title"].endswith("respondeu o seu pedido")
+    assert payload["url"] == f"/#/conta/pedidos/{quote['id']}"
+    assert len(payload["body"]) == 120 and payload["body"].endswith("…")
+
+
+def test_alerts_only_reach_the_client_of_that_quote(api, client, owner, outbox):
+    ana = api.headers("ana@exemplo.com")
+    bia = api.headers("bia@exemplo.com", name="Bia Lima")
+    client.post(
+        "/push/devices", json=device("https://fcm.googleapis.com/fcm/send/bia"), headers=bia
+    )
+    quote = api.quote(ana)
+    api.say(owner, quote["id"], "Olá, Ana!")
+    assert outbox == []  # a Bia não recebe a resposta do pedido da Ana
+
+
+def test_alert_failure_does_not_break_the_message(api, app, ana, owner):
+    def broken_sender(target, payload, vapid):
+        raise OSError("sem internet")
+
+    app.state.push_sender = broken_sender
+    api.client.post("/push/devices", json=device(), headers=owner)
+    quote = api.quote(ana)  # o pedido é salvo mesmo se o aviso falhar
+    assert api.say(ana, quote["id"], "Oi")["body"] == "Oi"
+
+
+def test_key_off_the_curve_is_refused_and_never_breaks_sending(client, ana):
+    off_curve = device()
+    off_curve["keys"]["p256dh"] = b64url(b"\x04" + b"\x01" * 64)  # 65 bytes, mas fora da curva
+    assert client.post("/push/devices", json=off_curve, headers=ana).status_code == 422
+
+    from app.webpush import Device, Vapid, send
+
+    bad = Device(
+        "https://fcm.googleapis.com/fcm/send/x", off_curve["keys"]["p256dh"], b64url(b"0" * 16)
+    )
+    assert send(bad, {"title": "oi"}, Vapid.generate("mailto:a@b.com")) == 410
+
+
+def test_oversized_message_does_not_disable_the_device():
+    from app.webpush import Device, Vapid, send
+
+    ok = device()["keys"]
+    target = Device("https://fcm.googleapis.com/fcm/send/x", ok["p256dh"], ok["auth"])
+    assert send(target, {"title": "x" * 5000}, Vapid.generate("mailto:a@b.com")) == 413
+
+
+def test_device_cap_per_user(client, ana):
+    from app.routers.push import MAX_DEVICES_PER_USER
+
+    for n in range(MAX_DEVICES_PER_USER):
+        item = device()
+        item["endpoint"] = f"https://fcm.googleapis.com/fcm/send/{n}"
+        assert client.post("/push/devices", json=item, headers=ana).status_code == 201
+    extra = device()
+    extra["endpoint"] = "https://fcm.googleapis.com/fcm/send/extra"
+    assert client.post("/push/devices", json=extra, headers=ana).status_code == 429
+
+
+def test_stale_proposal_gets_one_reminder(api, app, client, ana, owner, outbox):
+    from app.notifications import remind_stale
+
+    assert (
+        client.post(
+            "/push/devices", json=device("https://fcm.googleapis.com/fcm/send/ana"), headers=ana
+        ).status_code
+        == 201
+    )
+    quote = api.quote(ana)
+    client.patch(f"/admin/quotes/{quote['id']}", json={"status": "proposta_enviada"}, headers=owner)
+    settings, later = app.state.settings, datetime.now(UTC) + timedelta(days=4)
+    with app.state.session_factory.begin() as db:
+        assert (
+            remind_stale(db, settings, app.state.push_sender, datetime.now(UTC)) == 0
+        )  # cedo demais
+    before = len(outbox)
+    with app.state.session_factory.begin() as db:
+        assert remind_stale(db, settings, app.state.push_sender, later) == 1
+    assert (
+        outbox[-1][1]["title"] == "Sua proposta está esperando resposta"
+        and len(outbox) == before + 1
+    )
+    with app.state.session_factory.begin() as db:
+        assert remind_stale(db, settings, app.state.push_sender, later) == 0  # um lembrete só

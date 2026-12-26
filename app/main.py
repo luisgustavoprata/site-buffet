@@ -7,11 +7,21 @@ import asyncio
 import contextlib
 import logging
 import random
+import re
 from contextlib import asynccontextmanager
+from html import escape
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    Response,
+)
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import sessionmaker
@@ -19,14 +29,16 @@ from sqlalchemy.orm import sessionmaker
 from app import errors, webpush
 from app.config import Settings
 from app.database import Base, add_missing_columns, make_engine
-from app.deps import client_ip, get_today, is_https
+from app.deps import client_ip, get_today
 from app.ipguard import COOKIE, COUNTRY_URLS, VPN_URLS, IpGuard, env_sources, parse_ip
-from app.models import utcnow
-from app.notifications import run_due
+from app.legal import purge_expired
+from app.models import Image, SiteContent, utcnow
+from app.notifications import remind_stale, run_due
 from app.ratelimit import AttemptLimiter
-from app.routers import auth, dashboard, portfolio, push, quotes, site
+from app.routers import auth, gestao, menu, portfolio, push, quotes, site
 from app.security import hash_password
-from app.seed import DEMO_CLIENT, DEMO_OWNER, ensure_owner, seed_demo
+from app.seed import DEMO_CLIENT, DEMO_OWNER, ensure_owner, remove_demo_accounts, seed_demo
+from app.services import SITE_ID, delete_orphan_images
 
 __version__ = "1.0.0"
 STATIC_DIR = Path(__file__).parent / "static"
@@ -44,25 +56,72 @@ DEMO_NOTE = """
 ou como administração (`{owner}` / `{password}`).
 """
 
-FORM_OVERHEAD = 64 * 1024  # os campos que acompanham a foto no mesmo envio
-MAX_JSON = 3 * 1024 * 1024  # o maior é o resumo da planilha (2 MB)
-
-# Só o próprio site carrega scripts; fontes do Google e imagens da própria API.
+# Só o próprio site carrega scripts (mais as bibliotecas da aba Resultados, conferidas por
+# hash); nenhum script escrito dentro da página roda. Fontes e imagens do próprio site.
 CONTENT_SECURITY_POLICY = "; ".join(
     [
         "default-src 'self'",
-        "script-src 'self' https://cdn.jsdelivr.net",
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net",
-        "font-src 'self' https://fonts.gstatic.com",
-        "img-src 'self' data: https://fastapi.tiangolo.com",
+        "script-src 'self' https://cdn.sheetjs.com",
+        "style-src 'self' 'unsafe-inline'",
+        "font-src 'self'",
+        "img-src 'self' data:",
         "connect-src 'self'",
+        "object-src 'none'",
         "frame-ancestors 'none'",
         "base-uri 'self'",
         "form-action 'self'",
     ]
 )
-# A página de verificação e a /docs têm script no próprio HTML, e nenhum dado de cliente.
-INLINE_POLICY = CONTENT_SECURITY_POLICY.replace("script-src", "script-src 'unsafe-inline'")
+# A documentação da API (só fora do site de verdade) usa o Swagger, que precisa de mais.
+DOCS_CONTENT_SECURITY_POLICY = "; ".join(
+    [
+        "default-src 'self'",
+        "script-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'",
+        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net",
+        "img-src 'self' data: https://fastapi.tiangolo.com",
+        "frame-ancestors 'none'",
+    ]
+)
+PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+
+
+class BodyLimit:
+    """Recusa corpos acima do teto, pelo Content-Length ou contando os bytes que chegam."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        refuse = JSONResponse(
+            {"detail": "Envio grande demais. Fotos de até 10 MB."}, status_code=413
+        )
+        length = dict(scope["headers"]).get(b"content-length", b"")
+        if length.isdigit() and int(length) > MAX_BODY_BYTES:
+            return await refuse(scope, receive, send)
+        seen, refused = 0, False
+
+        async def counted():
+            nonlocal seen, refused
+            message = await receive()
+            if message["type"] == "http.request" and not refused:
+                seen += len(message.get("body", b""))
+                if seen > MAX_BODY_BYTES:
+                    # Responde já e finge desconexão: um erro aqui viraria 400 no FastAPI.
+                    refused = True
+                    await refuse(scope, receive, send)
+                    return {"type": "http.disconnect"}
+            return message
+
+        async def guarded(message):
+            if not refused:
+                await send(message)
+
+        return await self.app(scope, counted, guarded)
+
+
+MAX_BODY_BYTES = 12 * 1024 * 1024  # fotos de até 10 MB, com folga para o resto do formulário
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -78,7 +137,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ensure_owner(db, settings)
             if settings.seed_demo:
                 seed_demo(db, get_today(settings), settings.password_iterations)
-        tasks = []
+            else:
+                remove_demo_accounts(db, settings)
+            delete_orphan_images(db)  # o servidor reinicia com frequência no plano gratuito
+        tasks = [asyncio.create_task(retention_loop())] if not settings.seed_demo else []
         if settings.push_scheduler:
             tasks.append(asyncio.create_task(push_loop()))
         if settings.ipguard_enabled and settings.ipguard_refresh:
@@ -98,9 +160,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await asyncio.to_thread(app.state.ipguard.refresh, country, vpn)
             await asyncio.sleep(24 * 3600)
 
+    def retention_tick() -> None:
+        with session_factory.begin() as db:
+            purge_expired(db, settings)
+
+    async def retention_loop() -> None:
+        """Aplica os prazos de retenção de dados uma vez por dia."""
+        while True:
+            try:
+                await asyncio.to_thread(retention_tick)
+            except Exception:
+                logging.getLogger(__name__).exception("Falha ao aplicar a retenção de dados")
+            await asyncio.sleep(24 * 3600)
+
     def push_tick() -> None:
         with session_factory.begin() as db:
             run_due(db, settings, utcnow(), app.state.push_sender, random.Random())
+            remind_stale(db, settings, app.state.push_sender, utcnow())
 
     async def push_loop() -> None:
         """Confere a cada minuto se chegou a hora de alguma notificação programada."""
@@ -118,8 +194,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             client=DEMO_CLIENT[0], owner=DEMO_OWNER[0], password=DEMO_CLIENT[1]
         )
 
+    # No site de verdade, a documentação da API não fica aberta ao público.
+    public_docs = settings.seed_demo or settings.environment != "production"
     app = FastAPI(
         title="Site do Buffet",
+        docs_url="/docs" if public_docs else None,
+        redoc_url="/redoc" if public_docs else None,
+        openapi_url="/openapi.json" if public_docs else None,
         version=__version__,
         description=description,
         lifespan=lifespan,
@@ -138,6 +219,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = engine
     app.state.session_factory = session_factory
     app.state.login_limiter = AttemptLimiter(settings.login_window_seconds)
+    app.state.register_limiter = AttemptLimiter(3600)
     app.state.ipguard = IpGuard(settings.secret_key)
     app.state.ipguard.load_bundled()  # cópia da lista do Brasil, até baixar a atualizada
     app.state.push_sender = webpush.send  # os testes trocam por um envio de mentira
@@ -145,13 +227,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # ---------- Barreira de segurança por IP ----------
 
-    open_paths = ("/health", "/sw.js", "/manifest.webmanifest", "/favicon.ico")
+    open_paths = (
+        "/health",
+        "/sw.js",
+        "/manifest.webmanifest",
+        "/favicon.ico",
+        "/robots.txt",
+        "/capa.jpg",
+    )
     sensitive_paths = ("/auth/token", "/auth/register")
-
-    challenge_headers = {
-        "Cache-Control": "no-store",
-        "Content-Security-Policy": INLINE_POLICY,
-    }
 
     def wants_page(request: Request) -> bool:
         return request.method == "GET" and (
@@ -192,41 +276,52 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return FileResponse(
                 STATIC_DIR / "seguranca.html",
                 status_code=403,
-                headers=challenge_headers,
+                headers={"Cache-Control": "no-store"},
             )
         return JSONResponse(
             {"detail": "Confirme a verificação de segurança para continuar.", "challenge": True},
             status_code=403,
         )
 
-    max_upload = settings.max_upload_mb * 1024 * 1024 + FORM_OVERHEAD
-
-    @app.middleware("http")
-    async def body_limit(request: Request, call_next):
-        """Barra envios grandes demais antes de ler o corpo, que iria inteiro para o disco."""
-        if "transfer-encoding" in request.headers:
-            return JSONResponse({"detail": "Envio sem tamanho definido."}, status_code=411)
-        is_form = request.headers.get("content-type", "").startswith("multipart/")
-        if int(request.headers.get("content-length") or 0) > (max_upload if is_form else MAX_JSON):
-            detail = f"O envio passa do limite (fotos: até {settings.max_upload_mb} MB)."
-            return JSONResponse({"detail": detail}, status_code=413)
-        return await call_next(request)
-
     # Registrado depois da barreira: vale também para a página de verificação.
+    production = settings.environment == "production"
+    docs_paths = ("/docs", "/redoc")
+
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
         response = await call_next(request)
-        if request.url.path == "/docs":
-            response.headers.setdefault("Content-Security-Policy", INLINE_POLICY)
+        csp = (
+            DOCS_CONTENT_SECURITY_POLICY
+            if request.url.path.startswith(docs_paths)
+            else CONTENT_SECURITY_POLICY
+        )
         if "authorization" in request.headers:  # dados pessoais fora do cache
             response.headers.setdefault("Cache-Control", "no-store")
-        if is_https(request):
-            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+        response.headers.setdefault("Content-Security-Policy", csp)
+        response.headers.setdefault("Permissions-Policy", PERMISSIONS_POLICY)
+        response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        if request.url.path.startswith("/static/") and response.status_code in (200, 304):
+            # Scripts e estilos mudam sem trocar de nome: o navegador confere (ETag) antes de
+            # reusar. Imagens e fontes mudam raramente e podem ficar um dia no cache.
+            text_asset = request.url.path.endswith((".js", ".css", ".html", ".json"))
+            response.headers.setdefault(
+                "Cache-Control", "no-cache" if text_asset else "public, max-age=86400"
+            )
+        if production:
+            # O navegador passa a usar só HTTPS neste endereço, mesmo se alguém digitar http://.
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
         return response
+
+    # Comprime texto (JS, CSS, JSON) acima de 1 KB; imagens já vêm comprimidas e passam direto.
+    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
+
+    # Registrado por último, roda primeiro: recusa envios grandes, também os sem Content-Length.
+    app.add_middleware(BodyLimit)
 
     class ChallengeAnswer(BaseModel):
         token: str = Field(max_length=600)
@@ -234,7 +329,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/_seguranca", include_in_schema=False)
     def challenge_page() -> FileResponse:
-        return FileResponse(STATIC_DIR / "seguranca.html", headers=challenge_headers)
+        return FileResponse(STATIC_DIR / "seguranca.html", headers={"Cache-Control": "no-store"})
+
+    @app.get("/_seguranca/contato", include_in_schema=False)
+    def challenge_contact() -> JSONResponse:
+        """WhatsApp do buffet e a capa do site, para a página de verificação."""
+        with session_factory() as db:
+            site = db.get(SiteContent, SITE_ID)
+            digits = "".join(c for c in (site.phone or "") if c.isdigit()) if site else ""
+            cover = site.hero_image_id if site else None
+        return JSONResponse(
+            {
+                "whatsapp": f"https://wa.me/55{digits}" if len(digits) >= 10 else None,
+                "cover": "/_seguranca/capa" if cover else None,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/_seguranca/capa", include_in_schema=False)
+    @app.get("/capa.jpg", include_in_schema=False)
+    def challenge_cover() -> Response:
+        # A capa já é pública no site; aqui ela abre também para quem ainda não passou.
+        with session_factory() as db:
+            site = db.get(SiteContent, SITE_ID)
+            image = db.get(Image, site.hero_image_id) if site and site.hero_image_id else None
+            if image is None or image.access_key:
+                return JSONResponse({"detail": "Sem capa."}, status_code=404)
+            return Response(
+                image.data,
+                media_type=image.content_type,
+                headers={"Cache-Control": "public, max-age=3600"},
+            )
 
     @app.get("/_seguranca/desafio", include_in_schema=False)
     def new_challenge(request: Request) -> JSONResponse:
@@ -248,13 +373,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if cookie is None:
             return JSONResponse({"ok": False}, status_code=403)
         response = JSONResponse({"ok": True})
+        https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
         response.set_cookie(
-            COOKIE,
-            cookie,
-            max_age=24 * 3600,
-            httponly=True,
-            samesite="lax",
-            secure=is_https(request),
+            COOKIE, cookie, max_age=24 * 3600, httponly=True, samesite="lax", secure=https
         )
         return response
 
@@ -265,7 +386,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         portfolio.router,
         quotes.router,
         push.router,
-        dashboard.router,
+        gestao.router,
+        menu.router,
     ):
         app.include_router(router)
 
@@ -286,9 +408,60 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             STATIC_DIR / "manifest.webmanifest", media_type="application/manifest+json"
         )
 
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon() -> RedirectResponse:
+        return RedirectResponse("/static/favicon.png", status_code=301)
+
+    @app.get("/robots.txt", include_in_schema=False)
+    def robots() -> PlainTextResponse:
+        # O site todo pode aparecer no Google; as rotas da API não têm o que mostrar.
+        return PlainTextResponse(
+            "User-agent: *\nAllow: /$\nAllow: /static/\nAllow: /media/\nDisallow: /\n"
+        )
+
+    index_html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+
     @app.get("/", include_in_schema=False)
-    def home() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html")
+    def home(request: Request) -> HTMLResponse:
+        # Prévia do link no WhatsApp, Instagram e Google: nome, frase e foto da capa do site.
+        with session_factory() as db:
+            site = db.get(SiteContent, SITE_ID)
+            name = (site.business_name if site else "") or "Buffet"
+            text = (site.hero_text or site.tagline) if site else ""
+            cover = site.hero_image_id if site else None
+        base = settings.public_url or str(request.base_url).rstrip(
+            "/"
+        )  # PUBLIC_URL evita confiar no Host
+        if request.headers.get("x-forwarded-proto") == "https":
+            base = base.replace("http://", "https://", 1)
+        tags = [
+            ("og:type", "website"),
+            ("og:locale", "pt_BR"),
+            ("og:site_name", name),
+            ("og:title", name),
+            ("og:description", text),
+            ("og:url", f"{base}/"),
+        ]
+        if cover:
+            # A capa por um endereço aberto: os robôs de prévia (WhatsApp etc.) vêm de
+            # datacenters e cairiam na verificação de segurança em /media.
+            tags.append(("og:image", f"{base}/capa.jpg"))
+        meta = "".join(
+            f'\n  <meta property="{key}" content="{escape(value)}">' for key, value in tags if value
+        )
+        card = "summary_large_image" if cover else "summary"
+        meta += f'\n  <meta name="twitter:card" content="{card}">'
+        page = index_html.replace(
+            "<title>Brunoise Gastronomia</title>", f"<title>{escape(name)}</title>", 1
+        )
+        if text:
+            page = re.sub(
+                r'<meta name="description" content="[^"]*">',
+                lambda _m: f'<meta name="description" content="{escape(text)}">',
+                page,
+                count=1,
+            )
+        return HTMLResponse(page.replace("</head>", f"{meta}\n</head>", 1))
 
     @app.get("/health", tags=["Sistema"], summary="Verifica se o site está no ar")
     def health() -> dict:

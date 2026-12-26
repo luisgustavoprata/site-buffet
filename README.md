@@ -55,14 +55,22 @@ servida pela própria API.
   (arrastando), reordenar e escolher a capa.
 - **Textos e fotos do site**: capa, biografia, história, contato e todas as fotos.
 - **Clientes**: todos os cadastrados, com contato e quantidade de pedidos.
-- **Resultados**: a central de números do buffet, lida da planilha de estoque, DRE e
-  precificação (.ods ou .xlsx). Mostra receita, lucro e margem do ano, eventos e convidados,
-  ticket por convidado, valor em estoque, preço sugerido por pessoa e os itens para repor, com
-  gráficos de receita x custos por mês, despesas por grupo, receita x insumos por evento,
-  composição do preço por pessoa e estoque por tipo.
-  No computador (Chrome ou Edge), a dona conecta o arquivo uma vez: a cada Ctrl+S no
-  LibreOffice o painel relê a planilha em até 2 segundos e envia o resumo ao site. No celular,
-  o painel mostra os últimos números enviados.
+- **Cardápio**: os pacotes de buffet (com foto e valores por pessoa), coquetéis, o que está
+  incluso e os pratos à escolha aparecem na página inicial (menu "Cardápio"). A dona edita em
+  Gestão › Cardápio (busca de pratos, valores, fotos e a opção de esconder os valores do site).
+- **Gestão**: o que antes era a planilha de estoque, DRE e precificação, agora dentro do
+  painel (computador e celular):
+  - **Resumo**: receita, lucro e margem do ano, eventos, ticket por convidado, valor em
+    estoque, preço sugerido, itens para repor e próximos eventos, com gráficos.
+  - **DRE** gerencial mês a mês (regime de competência), com análise vertical e indicadores.
+  - **Eventos** (receita, CMV, custos diretos e margem de cada um), **Estoque** (saldo, custo
+    médio, situação e sugestão de compra), **Compras**, **Saídas** e **Despesas**.
+  - **Precificação**: simulações com o cardápio por convidado, preço sugerido e o que falta
+    comprar.
+  - **Configurações**: alíquotas, listas e categorias de despesa (com a linha do DRE); importar
+    a planilha antiga (.ods) e baixar tudo em .xlsx (cópia de segurança / contador).
+  - Na conversa de um orçamento, "Criar evento na gestão" leva cliente, data e convidados.
+  - Custo médio móvel: cada saída usa o custo médio do dia em que aconteceu.
 - **Notificações**: quantos clientes ativaram, os horários sorteados de hoje e todas as
   mensagens que podem ser enviadas.
 
@@ -84,10 +92,12 @@ servida pela própria API.
 | Conversa | Mensagens novas por consulta a cada 4 s (`?after=`), sem WebSocket: funciona em qualquer hospedagem. Contagem de não lidas por id da última mensagem lida. Fotos da conversa são particulares: o endereço leva uma chave aleatória que só os participantes recebem |
 | Barreira por IP | IPs de **VPN e datacenter** (lista X4BNet, ~55 mil faixas, atualizada todo dia) passam por uma **verificação de segurança** antes de abrir o site. **Fora do Brasil** (blocos oficiais da LACNIC) o site abre com limite baixo de acessos, e entrar, cadastrar, pedir orçamento, comentar ou mandar mensagens pede a verificação. Quem abusa depois de liberado (excesso de acessos, senhas erradas, respostas falsas) fica **24 h preso no desafio**, que nunca é aprovado. IPs do Brasil nunca são marcados, só desacelerados (429) numa enxurrada. Robôs do Google/Bing confirmados por DNS e prévias de link (WhatsApp etc.) continuam funcionando |
 | IP real | Lido do cabeçalho que a Cloudflare do Render preenche (`CF-Connecting-IP`); o `X-Forwarded-For` pode ser forjado pelo visitante e não é usado |
-| Segurança | Senhas com PBKDF2 + sal, JWT, limite de tentativas de login, cada cliente só vê os próprios pedidos (pedido alheio responde 404), cadastro nunca cria administrador, cabeçalhos CSP / nosniff / frame-ancestors |
-| Qualidade | 149 testes com pytest rodando no SQLite **e no PostgreSQL** a cada push (GitHub Actions), Ruff |
+| Segurança | Senhas com PBKDF2 + sal, JWT que deixa de valer ao trocar a senha, limite de tentativas de login e de troca de senha, cada cliente só vê os próprios pedidos (pedido alheio responde 404), cadastro nunca cria administrador. Limites contra spam: 5 contas por conexão por hora, 5 pedidos por cliente por dia, 30 mensagens a cada 10 min. Envios acima de 12 MB recusados antes de ler. Cabeçalhos: CSP sem script dentro da página, HSTS (produção), Permissions-Policy, COOP, nosniff, frame-ancestors. Bibliotecas de CDN conferidas por hash (SRI). No CI: `pip-audit` (bibliotecas com falhas conhecidas) e `bandit` (padrões perigosos); Dependabot avisa de versões novas |
+| Desempenho | Texto (JS, CSS, JSON) vai comprimido com gzip; scripts e estilos são conferidos por ETag a cada visita e imagens ficam 1 dia no cache do navegador |
+| Qualidade | 151 testes com pytest rodando no SQLite **e no PostgreSQL** a cada push (GitHub Actions), Ruff |
 | Notificações | Web Push implementado no próprio projeto (RFC 8291 para cifrar, RFC 8292/VAPID para assinar), testado contra o exemplo oficial da RFC. Funciona no Chrome, Edge, Firefox e Safari (no iPhone, com o site adicionado à Tela de Início). A chave do site é gerada e guardada no banco. Só aceita endereços dos serviços de push conhecidos (Google, Mozilla, Apple, Microsoft) |
-| Resultados | A planilha é lida no navegador (SheetJS) e desenhada com Chart.js, os dois carregados só nessa aba. O arquivo nunca sai do computador: o site guarda só o resumo em JSON (`PUT /admin/dashboard`, até 2 MB, só a administração). Atualização ao vivo pela File System Access API, conferindo a data de alteração do arquivo a cada 2 s |
+| Gestão | Contas em `app/finance.py`, rotas em `/admin/gestao/...` (só a administração). Chart.js (gráficos) e SheetJS (importar .ods / baixar .xlsx) são carregados só nessa aba; a planilha importada é lida no navegador |
+| Hash das bibliotecas | Ao trocar a versão do SheetJS ou do Chart.js em `static/gestao.js`, gere o hash novo: `curl -s URL \| openssl dgst -sha384 -binary \| base64` e coloque como `sha384-...` |
 | Entrega | Docker e Blueprint do Render (`render.yaml` com PostgreSQL; `render-demo.yaml` para demonstração) |
 
 ```
@@ -96,7 +106,7 @@ app/
 ├── models.py         # tabelas: usuários, conteúdo, fotos, eventos, pedidos, mensagens
 ├── schemas.py        # validação de entrada e formato de saída
 ├── images.py         # tratamento das fotos enviadas (Pillow)
-├── routers/          # auth, site, portfolio, quotes, push, dashboard
+├── routers/          # auth, site, portfolio, quotes, push, gestao
 ├── seed.py           # conta da administração e site de demonstração
 └── static/           # interface (HTML, CSS e JavaScript puro)
 ```
@@ -161,6 +171,7 @@ exemplo num SQLite interno, que volta ao exemplo sempre que o servidor reinicia.
 | `PUSH_PER_DAY` | Notificações por dia para os clientes (padrão 2; `0` desliga) |
 | `PUSH_START_HOUR`, `PUSH_END_HOUR` | Janela de envio, horário de Brasília (padrão 7 e 19) |
 | `PUSH_SUBJECT` | Contato do site para os serviços de push (`mailto:...`) |
+| `PUBLIC_URL` | Endereço público (`https://seudominio.com.br`) usado nas prévias de link; vazio usa o da requisição |
 | `IPGUARD_ENABLED` | `false` desliga a barreira por IP (padrão: ligada) |
 | `IPGUARD_COUNTRY_SOURCES`, `IPGUARD_VPN_SOURCES` | Outras fontes para as listas (URLs ou arquivos, separados por vírgula) |
 | `CLIENT_IP_HEADERS` | De onde ler o IP real (padrão `cf-connecting-ip,true-client-ip`). Fora do Render, ajuste para o seu proxy |
@@ -168,6 +179,16 @@ exemplo num SQLite interno, que volta ao exemplo sempre que o servidor reinicia.
 | `INTEGRATION_TOKEN` | Senha da ligação, 32 caracteres ou mais, igual à da Agenda |
 | `AGENDA_PUBLIC_URL` | Endereço do link "Área da equipe" no rodapé (padrão: `AGENDA_URL`) |
 | `VAPID_PRIVATE_KEY` | Opcional: chave das notificações. Sem ela, o site gera uma e guarda no banco |
+
+| `RETENTION_DECLINED_MONTHS` | Meses até apagar pedidos que não fecharam (padrão 12; 0 desliga) |
+| `RETENTION_CLOSED_MONTHS` | Meses até apagar pedidos fechados (padrão 60; 0 desliga) |
+| `RETENTION_IDLE_ACCOUNT_MONTHS` | Meses até apagar contas que nunca pediram orçamento nem comentaram (padrão 24; 0 desliga) |
+
+**Privacidade (LGPD):** o cadastro exige o aceite dos Termos e da Política (data e versão ficam
+gravadas; mude `TERMS_VERSION` em `app/legal.py` quando os textos mudarem), as novidades por
+notificação são um consentimento à parte, e a conta tem "Baixar meus dados" e "Excluir minha conta".
+Se mudar os prazos acima, atualize também o texto da seção "Por quanto tempo guardamos" em
+`renderPrivacy` (`app/static/app.js`). Licenças de terceiros: `docs/LICENCAS.md`.
 
 **Notificações e o plano gratuito do Render:** o servidor gratuito "dorme" depois de 15 minutos
 sem visitas, e dormindo ele não envia nada (a notificação daquele horário é pulada, nunca
@@ -177,3 +198,14 @@ enviada fora da janela). Para enviar todo dia, use um plano pago ou um monitor q
 ## Licença
 
 MIT
+
+## Leitura de cupom por foto (Gestão)
+
+Botão "Ler cupom" na Gestão: a dona fotografa o cupom, o servidor lê o texto com o Tesseract (OCR em português, instalado no `Dockerfile`, sem serviço externo) e mostra uma tela de conferência para corrigir, remover e acrescentar itens. Só depois de "Confirmar compra" as compras entram no estoque. A foto não é guardada. Sem o Tesseract (ambiente local), o botão avisa que a leitura não está disponível. A leitura erra com foto escura ou torta, por isso a conferência é obrigatória.
+
+## Melhorias de experiência (auditoria de dezembro/2026)
+
+- **Respostas prontas** (só a dona vê): edite em Textos e fotos do site; aparecem como botões na conversa (`/admin/quick-replies`).
+- **Aviso de data ocupada** no pedido de orçamento: só diz "sim" ou "não" (evento confirmado/realizado ou pedido fechado na data), sem expor dados (`GET /quotes/data-ocupada`).
+- **Desistir do pedido** (cliente) e **imprimir/salvar em PDF** o resumo do pedido e da conversa (impressão do navegador, sem biblioteca).
+- **Lembrete automático**: proposta enviada sem resposta há `REMINDER_DAYS` dias (padrão 3, 0 desliga) gera um lembrete por notificação, uma vez por pedido. Só roda com `PUSH_SCHEDULER=true`.
