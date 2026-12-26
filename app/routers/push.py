@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from app.deps import CurrentUser, OwnerUser, SessionDep, SettingsDep
 from app.models import PushDevice, PushPlan, Role, User, as_utc, utcnow
@@ -22,6 +22,8 @@ from app.notifications import (
 )
 from app.schemas import ErrorResponse
 from app.webpush import is_push_service, unb64url
+
+MAX_DEVICES = 10  # por pessoa: aparelhos inventados não atrasam o aviso dos outros
 
 router = APIRouter(tags=["Notificações"])
 
@@ -126,6 +128,9 @@ def add_device(data: DeviceIn, db: SessionDep, user: CurrentUser) -> dict:
     device.p256dh = data.keys.p256dh
     device.auth = data.keys.auth
     db.flush()
+    newest = select(PushDevice.id).where(PushDevice.user_id == user.id)
+    newest = newest.order_by(PushDevice.id.desc())
+    db.execute(delete(PushDevice).where(PushDevice.id.in_(newest.offset(MAX_DEVICES))))
     return {"active": True}
 
 

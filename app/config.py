@@ -1,9 +1,11 @@
 """Configuração lida de variáveis de ambiente (veja `.env.example`)."""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 DEV_SECRET_KEY = "chave-de-desenvolvimento-troque-em-producao"
+MIN_TOKEN_LENGTH = 32
 
 
 def _bool(value: str | None, default: bool) -> bool:
@@ -20,6 +22,21 @@ def normalize_database_url(url: str) -> str:
     return url
 
 
+def check_url(name: str, value: str, *, secret: bool = False) -> str:
+    """Endereço sem barra no fim. Com `secret`, exige https fora deste computador."""
+    if not value:
+        return ""
+    parts = urlsplit(value)
+    local = parts.hostname in {"localhost", "127.0.0.1", "::1"}
+    if parts.scheme not in {"https", "http"} or not parts.hostname:
+        raise RuntimeError(f"{name} precisa ser um endereço completo, ex.: https://...")
+    if secret and parts.scheme == "http" and not local:
+        raise RuntimeError(f"{name} precisa usar https: a senha da ligação vai junto.")
+    if parts.username or parts.query or parts.fragment:
+        raise RuntimeError(f"{name} precisa ser só o endereço, sem senha nem parâmetros.")
+    return value.rstrip("/")
+
+
 @dataclass(frozen=True)
 class Settings:
     database_url: str = "sqlite:///./buffet.db"
@@ -32,7 +49,8 @@ class Settings:
     owner_password: str = ""
     owner_name: str = "Administração"
     password_iterations: int = 600_000
-    login_max_attempts: int = 5
+    login_max_attempts: int = 5  # por conta em cada IP
+    ip_max_attempts: int = 30  # por IP: senhas erradas em qualquer conta, e cadastros
     login_window_seconds: int = 300
     max_upload_mb: int = 10
     environment: str = "development"
@@ -52,10 +70,20 @@ class Settings:
     # Cabeçalhos com o IP real do visitante. No Render, quem preenche é a Cloudflare na
     # entrada (o visitante não consegue falsificar); o X-Forwarded-For pode ser forjado.
     client_ip_headers: tuple[str, ...] = ("cf-connecting-ip", "true-client-ip")
+    # Ligação com a Agenda da equipe: pedido fechado vira evento lá. Precisa dos dois primeiros.
+    agenda_url: str = ""  # para onde o servidor envia
+    integration_token: str = field(default="", repr=False)  # o mesmo do .env da Agenda
+    agenda_public_url: str = ""  # link "Área da equipe" no rodapé
+
+    @property
+    def agenda_enabled(self) -> bool:
+        return bool(self.agenda_url and self.integration_token)
 
     @classmethod
     def from_env(cls) -> "Settings":
         env = os.environ
+        agenda_url = check_url("AGENDA_URL", (env.get("AGENDA_URL") or "").strip(), secret=True)
+        public_url = check_url("AGENDA_PUBLIC_URL", (env.get("AGENDA_PUBLIC_URL") or "").strip())
         settings = cls(
             database_url=normalize_database_url(env.get("DATABASE_URL") or cls.database_url),
             secret_key=env.get("SECRET_KEY") or DEV_SECRET_KEY,
@@ -87,11 +115,18 @@ class Settings:
                 )
                 if h.strip()
             ),
+            agenda_url=agenda_url,
+            integration_token=(env.get("INTEGRATION_TOKEN") or "").strip(),
+            agenda_public_url=public_url or agenda_url,
         )
         if not 0 <= settings.push_start_hour < settings.push_end_hour <= 24:
             raise RuntimeError("PUSH_START_HOUR precisa ser menor que PUSH_END_HOUR.")
         if settings.environment == "production" and settings.secret_key == DEV_SECRET_KEY:
             raise RuntimeError("Defina SECRET_KEY em produção.")
+        if settings.integration_token and len(settings.integration_token) < MIN_TOKEN_LENGTH:
+            raise RuntimeError(
+                f"INTEGRATION_TOKEN precisa ter pelo menos {MIN_TOKEN_LENGTH} caracteres."
+            )
         if settings.owner_password and len(settings.owner_password) < 8:
             raise RuntimeError("OWNER_PASSWORD precisa ter pelo menos 8 caracteres.")
         return settings

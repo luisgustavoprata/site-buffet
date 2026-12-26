@@ -210,3 +210,12 @@ def test_conversation_photo_rules(api, client, ana, owner):
     image_id = int(sent["image_url"].split("?")[0].rsplit("/", 1)[1])
     response = client.patch("/admin/site", json={"hero_image_id": image_id}, headers=owner)
     assert response.status_code in (404, 422)
+
+
+def test_closing_without_the_agenda_connected(client, api, ana, owner):
+    quote = api.quote(ana)
+    url = f"/admin/quotes/{quote['id']}"
+    body = client.patch(url, json={"status": "fechado"}, headers=owner).json()
+    assert body["agenda"] == {"enabled": False, "state": None, "note": None, "event": None}
+    assert client.patch(url, json={"status": "novo"}, headers=owner).status_code == 200
+    assert client.get("/site").json()["team_url"] is None

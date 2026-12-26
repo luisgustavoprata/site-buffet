@@ -1,5 +1,6 @@
 """Regras que mais de uma rota usa: conteúdo do site e limpeza de fotos sem uso."""
 
+import asyncio
 from collections.abc import Iterable
 
 from fastapi import HTTPException, UploadFile, status
@@ -7,7 +8,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.images import InvalidImage, process_upload
+from app.images import InvalidImage, process_upload, worker
 from app.models import BioPhoto, EventPhoto, Image, SiteContent
 
 SITE_ID = 1
@@ -63,7 +64,7 @@ async def store_upload(
             f"A foto passa de {settings.max_upload_mb} MB. Envie uma versão menor.",
         )
     try:
-        processed = process_upload(raw)
+        processed = await asyncio.get_running_loop().run_in_executor(worker, process_upload, raw)
     except InvalidImage as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     image = Image(

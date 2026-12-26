@@ -19,11 +19,11 @@ from sqlalchemy.orm import sessionmaker
 from app import errors, webpush
 from app.config import Settings
 from app.database import Base, add_missing_columns, make_engine
-from app.deps import client_ip, get_today
+from app.deps import client_ip, get_today, is_https
 from app.ipguard import COOKIE, COUNTRY_URLS, VPN_URLS, IpGuard, env_sources, parse_ip
 from app.models import utcnow
 from app.notifications import run_due
-from app.ratelimit import LoginLimiter
+from app.ratelimit import AttemptLimiter
 from app.routers import auth, dashboard, portfolio, push, quotes, site
 from app.security import hash_password
 from app.seed import DEMO_CLIENT, DEMO_OWNER, ensure_owner, seed_demo
@@ -44,11 +44,14 @@ DEMO_NOTE = """
 ou como administração (`{owner}` / `{password}`).
 """
 
+FORM_OVERHEAD = 64 * 1024  # os campos que acompanham a foto no mesmo envio
+MAX_JSON = 3 * 1024 * 1024  # o maior é o resumo da planilha (2 MB)
+
 # Só o próprio site carrega scripts; fontes do Google e imagens da própria API.
 CONTENT_SECURITY_POLICY = "; ".join(
     [
         "default-src 'self'",
-        "script-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'",
+        "script-src 'self' https://cdn.jsdelivr.net",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net",
         "font-src 'self' https://fonts.gstatic.com",
         "img-src 'self' data: https://fastapi.tiangolo.com",
@@ -58,6 +61,8 @@ CONTENT_SECURITY_POLICY = "; ".join(
         "form-action 'self'",
     ]
 )
+# A página de verificação e a /docs têm script no próprio HTML, e nenhum dado de cliente.
+INLINE_POLICY = CONTENT_SECURITY_POLICY.replace("script-src", "script-src 'unsafe-inline'")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -132,9 +137,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.engine = engine
     app.state.session_factory = session_factory
-    app.state.login_limiter = LoginLimiter(
-        settings.login_max_attempts, settings.login_window_seconds
-    )
+    app.state.login_limiter = AttemptLimiter(settings.login_window_seconds)
     app.state.ipguard = IpGuard(settings.secret_key)
     app.state.ipguard.load_bundled()  # cópia da lista do Brasil, até baixar a atualizada
     app.state.push_sender = webpush.send  # os testes trocam por um envio de mentira
@@ -144,6 +147,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     open_paths = ("/health", "/sw.js", "/manifest.webmanifest", "/favicon.ico")
     sensitive_paths = ("/auth/token", "/auth/register")
+
+    challenge_headers = {
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": INLINE_POLICY,
+    }
 
     def wants_page(request: Request) -> bool:
         return request.method == "GET" and (
@@ -184,17 +192,36 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return FileResponse(
                 STATIC_DIR / "seguranca.html",
                 status_code=403,
-                headers={"Cache-Control": "no-store"},
+                headers=challenge_headers,
             )
         return JSONResponse(
             {"detail": "Confirme a verificação de segurança para continuar.", "challenge": True},
             status_code=403,
         )
 
+    max_upload = settings.max_upload_mb * 1024 * 1024 + FORM_OVERHEAD
+
+    @app.middleware("http")
+    async def body_limit(request: Request, call_next):
+        """Barra envios grandes demais antes de ler o corpo, que iria inteiro para o disco."""
+        if "transfer-encoding" in request.headers:
+            return JSONResponse({"detail": "Envio sem tamanho definido."}, status_code=411)
+        is_form = request.headers.get("content-type", "").startswith("multipart/")
+        if int(request.headers.get("content-length") or 0) > (max_upload if is_form else MAX_JSON):
+            detail = f"O envio passa do limite (fotos: até {settings.max_upload_mb} MB)."
+            return JSONResponse({"detail": detail}, status_code=413)
+        return await call_next(request)
+
     # Registrado depois da barreira: vale também para a página de verificação.
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
         response = await call_next(request)
+        if request.url.path == "/docs":
+            response.headers.setdefault("Content-Security-Policy", INLINE_POLICY)
+        if "authorization" in request.headers:  # dados pessoais fora do cache
+            response.headers.setdefault("Cache-Control", "no-store")
+        if is_https(request):
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         response.headers.setdefault("X-Frame-Options", "DENY")
@@ -207,7 +234,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/_seguranca", include_in_schema=False)
     def challenge_page() -> FileResponse:
-        return FileResponse(STATIC_DIR / "seguranca.html", headers={"Cache-Control": "no-store"})
+        return FileResponse(STATIC_DIR / "seguranca.html", headers=challenge_headers)
 
     @app.get("/_seguranca/desafio", include_in_schema=False)
     def new_challenge(request: Request) -> JSONResponse:
@@ -221,9 +248,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if cookie is None:
             return JSONResponse({"ok": False}, status_code=403)
         response = JSONResponse({"ok": True})
-        https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
         response.set_cookie(
-            COOKIE, cookie, max_age=24 * 3600, httponly=True, samesite="lax", secure=https
+            COOKIE,
+            cookie,
+            max_age=24 * 3600,
+            httponly=True,
+            samesite="lax",
+            secure=is_https(request),
         )
         return response
 

@@ -33,6 +33,10 @@ def make_engine(url: str) -> Engine:
 NEW_COLUMNS = [
     ("images", "access_key", "VARCHAR(64)"),
     ("messages", "image_id", "INTEGER REFERENCES images(id) ON DELETE SET NULL"),
+    ("quotes", "agenda_ref", "VARCHAR(40)"),
+    ("quotes", "agenda_data", "TEXT"),
+    ("quotes", "agenda_state", "VARCHAR(10)"),
+    ("quotes", "agenda_note", "VARCHAR(300)"),
 ]
 
 

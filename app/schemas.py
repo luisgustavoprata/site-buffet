@@ -1,7 +1,7 @@
 """Formatos de entrada e saída da API (Pydantic v2)."""
 
 import re
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -11,6 +11,7 @@ from pydantic import (
     Field,
     PlainSerializer,
     field_validator,
+    model_validator,
 )
 
 from app.models import QuoteStatus, Role
@@ -151,6 +152,7 @@ class SiteOut(Output):
     stats: SiteStats = SiteStats()
     event_types: list[str] = list(EVENT_TYPES)
     budgets: list[str] = list(BUDGETS)
+    team_url: str | None = None  # "Área da equipe" no rodapé
 
 
 class SiteUpdate(Input):
@@ -271,8 +273,59 @@ class QuoteCreate(Input):
         return value
 
 
+class ClosingIn(Input):
+    """O que foi combinado ao fechar: vira o evento na Agenda da equipe."""
+
+    title: str = Field(min_length=2, max_length=120)
+    date: date
+    arrives: time | None = None  # vazio: a equipe chega na hora do início
+    starts: time
+    ends: time
+    staff_needed: int = Field(ge=1, le=200)
+    guests: int = Field(ge=1, le=100_000)
+    address: str = Field(min_length=2, max_length=240)
+    phone: Phone = None
+    details: Text = ""
+
+    @field_validator("date")
+    @classmethod
+    def known_years(cls, value):
+        if not 2020 <= value.year <= 2100:
+            raise ValueError("Confira o ano.")
+        return value
+
+    @field_validator("arrives", "starts", "ends")
+    @classmethod
+    def whole_minutes(cls, value: time | None) -> time | None:
+        return value and value.replace(second=0, microsecond=0, tzinfo=None)
+
+    @model_validator(mode="after")
+    def check_schedule(self) -> "ClosingIn":
+        """As mesmas regras da Agenda: o erro aparece aqui, e não depois de fechado."""
+        if self.starts == self.ends:
+            raise ValueError("O fim precisa ser diferente do início.")
+        arrives, starts = (
+            timedelta(hours=t.hour, minutes=t.minute)
+            for t in (self.arrives or self.starts, self.starts)
+        )
+        # Chegada "depois" do início é na véspera: a festa começa logo após a meia-noite.
+        if (starts - arrives) % timedelta(days=1) > timedelta(hours=12):
+            raise ValueError("A chegada pode ser no máximo 12 horas antes do início.")
+        return self
+
+
 class QuoteStatusUpdate(Input):
     status: QuoteStatus
+    event: ClosingIn | None = None  # só ao fechar
+
+
+class AgendaOut(BaseModel):
+    """Situação do envio para a Agenda. Só a administração recebe."""
+
+    enabled: bool
+    state: Literal["pending", "sent"] | None
+    note: str | None
+    event: dict | None
 
 
 class MessageCreate(Input):
@@ -312,6 +365,7 @@ class QuoteOut(Output):
     unread: int = 0
     last_message: str | None = None
     client: ClientOut
+    agenda: AgendaOut | None = None
 
 
 class QuoteDetail(QuoteOut):

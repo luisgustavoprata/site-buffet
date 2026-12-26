@@ -29,5 +29,10 @@ services:
         sync: false
       - key: OWNER_NAME
         sync: false
+      # Ligação com a Agenda da equipe. Deixe em branco enquanto ela não estiver na internet.
+      - key: AGENDA_URL
+        sync: false
+      - key: INTEGRATION_TOKEN
+        sync: false
       - key: PASSWORD_ITERATIONS
         value: "100000"   # menor custo para a CPU limitada do plano gratuito

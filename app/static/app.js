@@ -487,6 +487,7 @@ function footer() {
           h("ul", null,
             h("li", null, h("a", { href: "#/portfolio" }, "Portfólio")),
             h("li", null, h("a", { href: "#/orcamento" }, "Pedir orçamento")),
+            s.team_url && h("li", null, h("a", { href: s.team_url, target: "_blank", rel: "noopener" }, "Área da equipe")),
             h("li", null, h("a", { href: state.user ? (isOwner() ? "#/painel" : "#/conta") : "#/entrar" }, state.user ? "Minha área" : "Entrar"))))),
       h("div", { class: "footer__bottom" },
         h("span", null, `© ${new Date().getFullYear()} ${s.business_name}`),
@@ -1505,7 +1506,8 @@ function quoteItem(q, href, active, showClient) {
     h("div", null,
       h("p", { class: "quote-item__title" }, showClient ? q.client.name : q.event_type, statusPill(q.status)),
       h("p", { class: "quote-item__meta" },
-        [showClient && q.event_type, fmtShort(q.event_date), plural(q.guests, "convidado", "convidados")].filter(Boolean).join(" · "))),
+        [showClient && q.event_type, fmtShort(q.event_date), plural(q.guests, "convidado", "convidados"),
+          q.agenda?.state === "pending" && "Envio à Agenda pendente"].filter(Boolean).join(" · "))),
     h("div", { class: "quote-item__side" },
       h("span", null, relative(q.last_message_at)),
       q.unread ? h("span", { class: "badge", "aria-label": plural(q.unread, "mensagem nova", "mensagens novas") }, q.unread) : null),
@@ -1746,20 +1748,34 @@ async function chatView(quoteId, { back, onStatus } = {}) {
     const select = h("select", { class: "input", "aria-label": "Situação do pedido", style: "min-height:38px;width:auto;padding-top:4px;padding-bottom:4px" },
       Object.entries(STATUS).map(([v, label]) => h("option", { value: v, selected: v === quote.status }, label)));
     select.addEventListener("change", async () => {
+      const next = select.value;
+      select.value = quote.status; // só muda de verdade depois que o servidor aceitar
+      if (next === "fechado" && quote.agenda?.enabled) return closingForm(quote, applyUpdate);
+      if (quote.status === "fechado" && quote.agenda?.state && !(await confirmReopen(quote))) return undefined;
+      select.disabled = true;
       try {
-        const updated = await api.patch(`/admin/quotes/${quote.id}`, { status: select.value });
-        quote.status = updated.status;
-        toast(`Situação: ${STATUS[updated.status]}.`);
-        onStatus?.();
-        refreshUnread();
+        applyUpdate(await api.patch(`/admin/quotes/${quote.id}`, { status: next }));
       } catch (err) {
+        select.disabled = false;
         toast(err.message, "error");
-        select.value = quote.status;
       }
+      return undefined;
     });
     return select;
   };
+  const agendaSlot = h("div");
+  const applyUpdate = (updated, { silent = false } = {}) => {
+    const changed = updated.status !== quote.status;
+    quote.status = updated.status;
+    quote.agenda = updated.agenda;
+    statusSlot.replaceChildren(statusControl());
+    fill(agendaSlot, agendaStrip(quote, applyUpdate));
+    if (changed && !silent) toast(`Situação: ${STATUS[updated.status]}.`);
+    onStatus?.();
+    refreshUnread();
+  };
   statusSlot.append(statusControl());
+  if (owner) fill(agendaSlot, agendaStrip(quote, applyUpdate));
 
   const facts = h("div", { class: "quote-facts" },
     h("span", null, h("b", null, quote.event_type), ` em ${fmtDate(quote.event_date)}`),
@@ -1820,9 +1836,118 @@ async function chatView(quoteId, { back, onStatus } = {}) {
   });
 
   const wrapper = h("div", { style: "display:grid;gap:14px;min-width:0" });
-  if (owner) wrapper.append(clientCard(quote.client));
+  if (owner) wrapper.append(clientCard(quote.client), agendaSlot);
   wrapper.append(chat);
   return wrapper;
+}
+
+/* ---------- Ligação com a Agenda da equipe ---------- */
+
+/** O que aconteceu com o evento deste pedido na Agenda, e o que dá para fazer. */
+function agendaStrip(quote, onUpdate) {
+  const { enabled, state: sent, note, event } = quote.agenda || {};
+  const closed = quote.status === "fechado";
+  if (!enabled || (!closed && !(sent === "pending" || note))) return null;
+  const when = event && `${fmtDate(event.date)}, das ${event.starts.slice(0, 5)} às ${event.ends.slice(0, 5)}, ${plural(event.staff_needed, "garçom", "garçons")}.`;
+  const [title, text] = sent === "pending"
+    ? [closed ? "O evento ainda não foi para a Agenda" : "O evento ainda não saiu da Agenda",
+      `${note || "O envio não terminou."} A situação do pedido já está salva.`]
+    : sent === "sent" && closed ? ["Evento na Agenda", when]
+    : sent === "sent" ? ["Agenda", ""] : ["Este pedido ainda não está na Agenda", "Informe os horários e a equipe para lançar o evento."];
+  const retry = h("button", { class: "btn btn--primary btn--small", type: "button", onclick: async () => {
+    retry.disabled = true;
+    try {
+      const updated = await api.post(`/admin/quotes/${quote.id}/agenda`);
+      onUpdate(updated);
+      toast(updated.agenda.state === "sent" ? "Agenda atualizada." : "Ainda não foi. Confira o aviso no pedido.", updated.agenda.state === "sent" ? "info" : "error");
+    } catch (err) {
+      retry.disabled = false;
+      toast(err.message, "error");
+    }
+  } }, closed ? "Enviar para a Agenda" : "Retirar da Agenda");
+  const edit = h("button", { class: `btn btn--small ${sent ? "btn--ghost" : "btn--primary"}`, type: "button", onclick: () => closingForm(quote, onUpdate) },
+    sent ? "Mudar dados do evento" : "Enviar para a Agenda");
+  return h("div", { class: `agenda-strip${sent === "pending" ? " agenda-strip--pending" : ""}`, role: "status" },
+    h("div", null, h("strong", null, title), text && h("p", null, text), sent === "sent" && note && h("p", null, note)),
+    h("div", { class: "agenda-strip__actions" }, sent === "pending" && retry, closed && edit));
+}
+
+const closingDrafts = new Map(); // pedido -> o que foi digitado e ainda não enviado
+
+/** Os dados que o pedido não tem (horários e equipe), com o resto já preenchido. */
+function closingForm(quote, onUpdate) {
+  const saved = quote.agenda?.event;
+  const draft = closingDrafts.get(quote.id);
+  const base = draft || saved || {
+    title: `${quote.event_type}: ${quote.client.name}`.slice(0, 120), date: quote.event_date, guests: quote.guests,
+    address: quote.location, phone: quote.client.phone, details: "",
+  };
+  const clock = (value) => value?.slice(0, 5) || "";
+  let form;
+  let typed = false;
+  openModal(quote.status === "fechado" ? "Dados do evento" : "Fechar pedido", (close) => {
+    form = h("form", { class: "form", novalidate: true, oninput: () => { typed = true; } },
+      h("p", { class: "form__error", role: "alert", tabindex: "-1" }),
+      h("p", { class: "muted" }, quote.status === "fechado"
+        ? "As mudanças vão para a Agenda. Se mudar data, horário ou local, a equipe confirmada é avisada."
+        : "O evento vai sozinho para a Agenda e a equipe com acesso é avisada. Confira tudo antes de salvar."),
+      draft && h("p", null, "Aqui está o que você tinha digitado e ainda não enviou."),
+      field({ label: "Nome do evento", name: "title", value: base.title, maxlength: 120 }),
+      h("div", { class: "form__row" },
+        field({ label: "Data", name: "date", type: "date", value: base.date }),
+        field({ label: "Chegada da equipe", name: "arrives", type: "time", value: clock(base.arrives), hint: "Em branco, vale o início." })),
+      h("div", { class: "form__row" },
+        field({ label: "Início", name: "starts", type: "time", value: clock(base.starts) }),
+        field({ label: "Fim", name: "ends", type: "time", value: clock(base.ends), hint: "Antes do início, é no dia seguinte." })),
+      h("div", { class: "form__row" },
+        field({ label: "Convidados", name: "guests", type: "number", inputmode: "numeric", min: 1, value: base.guests }),
+        field({ label: "Garçons", name: "staff_needed", type: "number", inputmode: "numeric", min: 1, max: 200, value: base.staff_needed ?? "", hint: "O maître ocupa uma vaga." })),
+      field({ label: "Local", name: "address", value: base.address, maxlength: 240 }),
+      field({ label: "Telefone do cliente", name: "phone", type: "tel", value: base.phone || "", hint: "Só quem estiver confirmado no evento vê." }),
+      field({ label: "Informações para a equipe (opcional)", name: "details", as: "textarea", rows: 3, value: base.details, maxlength: 4000, hint: "Toda a equipe lê: não escreva valores do contrato." }),
+      h("div", { class: "form__actions" },
+        h("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Voltar"),
+        h("button", { class: "btn btn--primary", type: "submit" }, quote.status === "fechado" ? "Salvar e enviar" : "Fechar e enviar")));
+    form.elements.phone.addEventListener("input", (e) => (e.target.value = maskPhone(e.target.value)));
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      submitting(form, async () => {
+        const data = formValues(form);
+        const blank = Object.entries({ title: "Informe o nome.", date: "Escolha a data.", starts: "Informe o início.", ends: "Informe o fim.", guests: "Informe quantos.", staff_needed: "Informe quantos.", address: "Informe o local." })
+          .filter(([name]) => !data[name].trim());
+        if (blank.length) throw new ApiError(422, "Confira os campos.", blank.map(([name, message]) => ({ field: name, message })));
+        const event = { ...data, arrives: data.arrives || null, guests: Number(data.guests), staff_needed: Number(data.staff_needed) };
+        try {
+          const updated = await api.patch(`/admin/quotes/${quote.id}`, { status: "fechado", event });
+          typed = false;
+          closingDrafts.delete(quote.id);
+          close();
+          onUpdate(updated, { silent: true });
+          if (updated.agenda.state === "pending") toast("Pedido fechado, mas a Agenda não recebeu. Veja o aviso no pedido.", "error");
+          else toast("Evento na Agenda.");
+        } catch (err) {
+          // O servidor diz "event.starts"; o campo daqui se chama "starts".
+          for (const item of err.errors || []) item.field = item.field.replace(/^event\.?/, "");
+          if (err.errors?.length === 1 && !err.errors[0].field) err.message = err.errors[0].message;
+          throw err;
+        }
+      });
+    });
+    return form;
+  }, { onClose: () => { if (typed) closingDrafts.set(quote.id, formValues(form)); } }); // fechou sem enviar: volta como estava
+}
+
+function confirmReopen(quote) {
+  return new Promise((resolve) => {
+    let sure = false;
+    openModal("Tirar o evento da Agenda?", (close) => h("div", { class: "form" },
+      h("p", null, `O pedido de ${quote.client.name} deixa de estar fechado. O evento é cancelado na Agenda e a equipe confirmada recebe o aviso.`),
+      h("p", { class: "muted" }, "Se fechar de novo, o evento volta."),
+      h("div", { class: "form__actions" },
+        h("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Manter fechado"),
+        h("button", { class: "btn btn--danger", type: "button", onclick: () => { sure = true; close(); } }, "Cancelar o evento"))),
+    { onClose: () => resolve(sure) });
+  });
 }
 
 function clientCard(c) {

@@ -10,6 +10,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
 from app.config import Settings
+from app.ipguard import parse_ip, rate_key
 from app.models import User
 from app.security import read_access_token
 
@@ -46,6 +47,27 @@ def client_ip(request: Request) -> str:
         if value:
             return value.split(",")[0].strip()
     return request.client.host if request.client else ""
+
+
+def ip_key(request: Request) -> str:
+    """O endereço que conta as tentativas (no IPv6, a rede /64 da casa toda)."""
+    ip = parse_ip(client_ip(request))
+    return rate_key(ip) if ip else "-"
+
+
+def is_https(request: Request) -> bool:
+    return request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+
+
+def limit_attempts(request: Request, key: str, max_attempts: int) -> None:
+    """Conta uma tentativa e recusa (429) quando passa do limite."""
+    wait = request.app.state.login_limiter.attempt(key, max_attempts)
+    if wait is not None:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            f"Muitas tentativas. Tente de novo em {wait} segundos.",
+            headers={"Retry-After": str(wait)},
+        )
 
 
 SessionDep = Annotated[Session, Depends(get_db)]

@@ -45,11 +45,24 @@ def unb64url(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Um serviço de push não redireciona: seguir levaria o servidor a um endereço não conferido."""
+
+    def redirect_request(self, *_args) -> None:
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+
+
 def is_push_service(endpoint: str) -> bool:
+    """Só https, na porta padrão, sem usuário nem caractere que cada biblioteca leia de um jeito."""
+    if not endpoint.isascii() or not endpoint.isprintable():
+        return False
     parts = urlsplit(endpoint)
-    host = (parts.hostname or "").lower()
+    host = parts.netloc.lower()
     allowed = any(host == h or host.endswith("." + h) for h in PUSH_SERVICE_HOSTS)
-    return parts.scheme == "https" and allowed
+    return parts.scheme == "https" and host == parts.hostname and allowed
 
 
 def _public_bytes(key: ec.EllipticCurvePrivateKey) -> bytes:
@@ -151,7 +164,7 @@ def send(device: Device, payload: dict, vapid: Vapid, ttl: int = 12 * 3600) -> i
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=10) as response:
+        with _opener.open(request, timeout=10) as response:
             return response.status
     except urllib.error.HTTPError as exc:
         return exc.code

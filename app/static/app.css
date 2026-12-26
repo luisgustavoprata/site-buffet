@@ -8,7 +8,7 @@
   --sand-deep: #e7d9cb;
   --ink: #2a1614;
   --ink-soft: #5c4541;
-  --muted: #8b746d;
+  --muted: #7b655e;
   --line: #ebdfd5;
   --line-strong: #d8c4b6;
   --accent: #7a1d14;        /* vinho */
@@ -233,7 +233,7 @@ select.input { appearance: none; padding-right: 40px; background-image: url("dat
 
 /* ---------- Área do cliente e conversa ---------- */
 
-.account { padding: clamp(32px, 5vw, 56px) 0 80px; display: grid; gap: 28px; }
+.account { padding-block: clamp(32px, 5vw, 56px) 80px; display: grid; gap: 28px; }
 .account__head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
 .account__head h1 { font-size: clamp(30px, 4vw, 44px); }
 .quote-list { display: grid; gap: 12px; }
@@ -333,6 +333,7 @@ tr:last-child td { border-bottom: 0; }
 
 dialog.modal { width: min(760px, calc(100vw - 24px)); max-height: calc(100vh - 32px); padding: 0; border: 0; border-radius: calc(var(--radius) * 1.2); background: var(--paper); color: var(--ink); box-shadow: var(--shadow-pop); }
 dialog.modal::backdrop { background: rgba(32, 12, 10, 0.55); }
+.modal { scroll-padding: 80px 0 24px; } /* o campo com erro não fica atrás do título */
 .modal__head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 20px 24px 12px; position: sticky; top: 0; background: var(--paper); z-index: 1; }
 .modal__head h2 { font-size: 26px; }
 .modal__body { padding: 4px 24px 24px; }
@@ -370,7 +371,7 @@ dialog.modal::backdrop { background: rgba(32, 12, 10, 0.55); }
   .steps { grid-template-columns: minmax(0, 1fr); }
   .split { grid-template-columns: minmax(0, 1fr); }
   .split__aside { min-height: 200px; }
-  .admin { grid-template-columns: minmax(0, 1fr); }
+  .admin { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .admin__side { display: flex; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 10px 12px; gap: 6px; position: sticky; top: 77px; z-index: 20; }
   .admin__side .eyebrow { display: none; }
   .admin__side a { white-space: nowrap; }
@@ -383,7 +384,10 @@ dialog.modal::backdrop { background: rgba(32, 12, 10, 0.55); }
   .brand img { width: 30px; height: 30px; }
   .topbar__inner { gap: 12px; min-height: 64px; }
   .admin__side { top: 64px; }
-  .account-link span:not(.badge) { display: none; }
+  /* Só o ícone, mas o nome continua para o leitor de tela */
+  .account-link { justify-content: center; min-width: 44px; min-height: 44px; }
+  .account-link svg { width: 22px; height: 22px; }
+  .account-link span:not(.badge) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .lightbox__stage { padding: 0 8px; }
   .lightbox__nav { top: auto; bottom: 16px; transform: none; }
   .bubble { max-width: 88%; }
@@ -429,6 +433,7 @@ h1 em, h2 em, .hero__title em { font-family: var(--display); font-weight: 400; c
 @keyframes rise { from { opacity: 0; transform: translateY(24px); } }
 .hero__scroll { position: absolute; z-index: 2; left: 50%; bottom: 26px; transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; color: #f3e6df; text-decoration: none; font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; opacity: 0.85; }
 .hero__scroll svg { width: 22px; height: 22px; animation: nudge 2s ease-in-out infinite; }
+@media (max-height: 800px) and (min-width: 601px) { .hero__scroll { display: none; } } /* ficava em cima dos botões */
 @keyframes nudge { 50% { transform: translateY(6px); } }
 
 /* Números */
@@ -888,5 +893,17 @@ dialog.modal--sheet .tiles { grid-template-columns: repeat(auto-fill, minmax(120
 .dash-pill { font-family: var(--d-mono); font-size: 10px; letter-spacing: .06em; padding: 3px 8px; border-radius: 999px; border: 1px solid rgba(242, 196, 141, .5); color: var(--d-gold); }
 .dash-pill--zero { color: var(--d-crit); border-color: rgba(255, 107, 90, .55); }
 .dash-muted { color: var(--d-muted); font-size: 14px; }
+@media (max-width: 1500px) { .dash-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } } /* em 6, os valores saíam cortados */
 @media (max-width: 1180px) { .dash-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .dash-card, .dash-card--w6 { grid-column: span 6; } .dash-card--w8 { grid-column: span 12; } }
 @media (max-width: 680px) { .dash-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dash-card, .dash-card--w6, .dash-card--w8 { grid-column: span 12; } .dash-chart, .dash-card--w8 .dash-chart { height: 240px; } }
+
+/* Dica em um campo só não estica o campo ao lado */
+.form__row > .field { align-content: start; }
+
+/* Situação do evento na Agenda da equipe (painel, acima da conversa) */
+.agenda-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 14px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); font-size: 15px; }
+.agenda-strip > div:first-child { flex: 1 1 260px; min-width: 0; }
+.agenda-strip p { color: var(--ink-soft); overflow-wrap: anywhere; }
+.agenda-strip--pending { border-color: var(--accent); background: var(--accent-soft); }
+.agenda-strip__actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.agenda-strip .btn { min-height: 44px; }

@@ -197,6 +197,13 @@ class Quote(Base):
     client_read_id: Mapped[int] = mapped_column(Integer, default=0)
     owner_read_id: Mapped[int] = mapped_column(Integer, default=0)
 
+    # Ligação com a Agenda da equipe (app/agenda.py). O código é sorteado no primeiro envio e
+    # nunca muda: é por ele que a Agenda sabe que um reenvio é do mesmo pedido.
+    agenda_ref: Mapped[str | None] = mapped_column(String(40))
+    agenda_data: Mapped[str | None] = mapped_column(Text)  # o que foi combinado ao fechar (JSON)
+    agenda_state: Mapped[str | None] = mapped_column(String(10))  # nulo, "pending" ou "sent"
+    agenda_note: Mapped[str | None] = mapped_column(String(300))  # por que não foi, ou um alerta
+
     client: Mapped[User] = relationship(lazy="joined")
     messages: Mapped[list["Message"]] = relationship(
         back_populates="quote",

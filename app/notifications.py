@@ -275,7 +275,11 @@ def deliver(
     sent = 0
     for device in devices:
         payload = render(message, device.user, site)
-        status = sender(Device(device.endpoint, device.p256dh, device.auth), payload, vapid)
+        try:
+            status = sender(Device(device.endpoint, device.p256dh, device.auth), payload, vapid)
+        except Exception:  # um aparelho com chave inválida não impede os outros de receber
+            log.exception("Falha ao enviar notificação ao aparelho %s", device.id)
+            continue
         if status in (404, 410):
             db.delete(device)  # a pessoa desativou ou o navegador trocou o endereço
         elif 200 <= status < 300:

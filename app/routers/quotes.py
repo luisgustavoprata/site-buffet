@@ -8,11 +8,13 @@ em qualquer hospedagem, inclusive no plano gratuito do Render.
 import secrets
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
-from sqlalchemy import and_, func, or_, select, true
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile, status
+from sqlalchemy import and_, func, or_, select, true, update
 from sqlalchemy.orm import Session
 
-from app.deps import CurrentUser, OwnerUser, SessionDep, SettingsDep, TodayDep
+from app import agenda
+from app.config import Settings
+from app.deps import CurrentUser, OwnerUser, SessionDep, SettingsDep, TodayDep, limit_attempts
 from app.models import Message, Quote, QuoteStatus, Role, User, utcnow
 from app.schemas import (
     ClientSummary,
@@ -29,6 +31,9 @@ from app.schemas import (
 from app.services import store_upload
 
 router = APIRouter(tags=["Orçamentos"])
+
+# Envios de cada cliente por janela (5 minutos): folga para conversar, barreira para enxurrada.
+QUOTES_LIMIT, MESSAGES_LIMIT, PHOTOS_LIMIT = 10, 60, 20
 
 NOT_FOUND = {404: {"model": ErrorResponse, "description": "Pedido não encontrado."}}
 
@@ -52,7 +57,23 @@ def _get_quote(db: Session, quote_id: int, user: User) -> Quote:
     return quote
 
 
-def _summaries(db: Session, quotes: list[Quote], user: User) -> list[QuoteOut]:
+def _lock_quote(db: Session, quote: Quote) -> None:
+    """Segura o pedido até gravar: dois cliques em "Fechar" não viram dois eventos na Agenda."""
+    db.execute(
+        update(Quote)
+        .where(Quote.id == quote.id)
+        .values(status=Quote.status)
+        .execution_options(synchronize_session=False)
+    )
+    db.refresh(quote)
+
+
+def _limit(request: Request, user: User, kind: str, most: int) -> None:
+    if not user.is_owner:
+        limit_attempts(request, f"{kind}|{user.id}", most)
+
+
+def _summaries(db: Session, quotes: list[Quote], user: User, settings: Settings) -> list[QuoteOut]:
     ids = [q.id for q in quotes]
     unread: dict[int, int] = {}
     last: dict[int, str] = {}
@@ -77,6 +98,7 @@ def _summaries(db: Session, quotes: list[Quote], user: User) -> list[QuoteOut]:
         item = QuoteOut.model_validate(quote)
         item.unread = unread.get(quote.id, 0)
         item.last_message = last.get(quote.id)
+        item.agenda = agenda.describe(quote, settings) if user.is_owner else None
         out.append(item)
     return out
 
@@ -88,7 +110,9 @@ def _summaries(db: Session, quotes: list[Quote], user: User) -> list[QuoteOut]:
     summary="Pede um orçamento (abre a conversa)",
     responses={403: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
 )
-def create_quote(data: QuoteCreate, db: SessionDep, user: CurrentUser, today: TodayDep):
+def create_quote(
+    data: QuoteCreate, request: Request, db: SessionDep, user: CurrentUser, today: TodayDep
+):
     if user.role != Role.CLIENT:
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "A administração não pede orçamento para si mesma."
@@ -97,6 +121,7 @@ def create_quote(data: QuoteCreate, db: SessionDep, user: CurrentUser, today: To
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "A data do evento já passou. Confira a data."
         )
+    _limit(request, user, "pedido", QUOTES_LIMIT)
     quote = Quote(client_id=user.id, **data.model_dump())
     db.add(quote)
     db.flush()
@@ -108,6 +133,7 @@ def create_quote(data: QuoteCreate, db: SessionDep, user: CurrentUser, today: To
 def list_quotes(
     db: SessionDep,
     user: CurrentUser,
+    settings: SettingsDep,
     status_filter: QuoteStatus | None = Query(default=None, alias="status"),
     q: str | None = Query(default=None, max_length=80, description="Nome ou e-mail do cliente."),
     sort: SortQuotes = "recentes",
@@ -124,7 +150,7 @@ def list_quotes(
         query = query.order_by(Quote.event_date, Quote.id)
     else:
         query = query.order_by(Quote.last_message_at.desc(), Quote.id.desc())
-    return _summaries(db, list(db.scalars(query.limit(200)).unique()), user)
+    return _summaries(db, list(db.scalars(query.limit(200)).unique()), user, settings)
 
 
 @router.get("/quotes/unread", response_model=Unread, summary="Contagem para o aviso de novidades")
@@ -149,10 +175,14 @@ def unread(db: SessionDep, user: CurrentUser) -> Unread:
     summary="Um pedido com toda a conversa (marca como lida)",
     responses=NOT_FOUND,
 )
-def read_quote(quote_id: int, db: SessionDep, user: CurrentUser) -> QuoteDetail:
+def read_quote(
+    quote_id: int, db: SessionDep, user: CurrentUser, settings: SettingsDep
+) -> QuoteDetail:
     quote = _get_quote(db, quote_id, user)
     _mark_read(quote, user)
-    return QuoteDetail.model_validate(quote)
+    detail = QuoteDetail.model_validate(quote)
+    detail.agenda = agenda.describe(quote, settings) if user.is_owner else None
+    return detail
 
 
 @router.get(
@@ -196,8 +226,11 @@ def _mark_read(quote: Quote, user: User, last_id: int | None = None) -> None:
     summary="Envia uma mensagem na conversa",
     responses={**NOT_FOUND, 409: {"model": ErrorResponse}},
 )
-def send_message(quote_id: int, data: MessageCreate, db: SessionDep, user: CurrentUser) -> Message:
+def send_message(
+    quote_id: int, data: MessageCreate, request: Request, db: SessionDep, user: CurrentUser
+) -> Message:
     quote = _get_quote(db, quote_id, user)
+    _limit(request, user, "mensagem", MESSAGES_LIMIT)
     return _post(db, quote, user, body=data.body)
 
 
@@ -216,12 +249,14 @@ def send_message(quote_id: int, data: MessageCreate, db: SessionDep, user: Curre
 async def send_photo(
     quote_id: int,
     file: Annotated[UploadFile, File(description="A foto (JPG, PNG ou WebP).")],
+    request: Request,
     db: SessionDep,
     user: CurrentUser,
     settings: SettingsDep,
     caption: Annotated[str, Form(max_length=4000, description="Legenda.")] = "",
 ) -> Message:
     quote = _get_quote(db, quote_id, user)
+    _limit(request, user, "foto", PHOTOS_LIMIT)
     image = await store_upload(db, file, settings, access_key=secrets.token_urlsafe(24))
     return _post(db, quote, user, body=caption.strip(), image=image)
 
@@ -241,14 +276,32 @@ def _post(db: Session, quote: Quote, user: User, **fields) -> Message:
     "/admin/quotes/{quote_id}",
     response_model=QuoteOut,
     summary="Muda a situação de um pedido",
+    description="Ao fechar, `event` leva os dados do evento, que segue sozinho para a Agenda.",
     responses=NOT_FOUND,
 )
 def update_status(
-    quote_id: int, data: QuoteStatusUpdate, db: SessionDep, owner: OwnerUser
+    quote_id: int, data: QuoteStatusUpdate, db: SessionDep, owner: OwnerUser, settings: SettingsDep
 ) -> QuoteOut:
     quote = _get_quote(db, quote_id, owner)
-    quote.status = data.status
-    return _summaries(db, [quote], owner)[0]
+    _lock_quote(db, quote)
+    if agenda.change_status(quote, data.status, data.event, settings):
+        db.commit()  # o fechamento vale mesmo que a Agenda não responda
+        agenda.send(db, quote, settings)
+    return _summaries(db, [quote], owner, settings)[0]
+
+
+@router.post(
+    "/admin/quotes/{quote_id}/agenda",
+    response_model=QuoteOut,
+    summary="Tenta de novo o envio pendente para a Agenda",
+    responses={**NOT_FOUND, 409: {"model": ErrorResponse}},
+)
+def resend(quote_id: int, db: SessionDep, owner: OwnerUser, settings: SettingsDep) -> QuoteOut:
+    quote = _get_quote(db, quote_id, owner)
+    if quote.agenda_state is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Este pedido não tem envio pendente.")
+    agenda.send(db, quote, settings)
+    return _summaries(db, [quote], owner, settings)[0]
 
 
 @router.get(

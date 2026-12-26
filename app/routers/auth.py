@@ -5,7 +5,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.deps import CurrentUser, SessionDep, SettingsDep, client_ip
+from app.deps import CurrentUser, SessionDep, SettingsDep, client_ip, ip_key, limit_attempts
 from app.ipguard import parse_ip
 from app.models import Role, User
 from app.schemas import ErrorResponse, Token, UserCreate, UserOut, UserUpdate
@@ -23,7 +23,8 @@ EMAIL_TAKEN = "Já existe uma conta com este e-mail. Use a opção Entrar."
     summary="Cria a conta de um cliente",
     responses={409: {"model": ErrorResponse, "description": "E-mail já cadastrado."}},
 )
-def register(data: UserCreate, db: SessionDep, settings: SettingsDep) -> User:
+def register(data: UserCreate, request: Request, db: SessionDep, settings: SettingsDep) -> User:
+    limit_attempts(request, f"cadastro|{ip_key(request)}", settings.ip_max_attempts)
     if db.scalar(select(User.id).where(User.email == data.email)) is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, EMAIL_TAKEN)
     user = User(
@@ -60,31 +61,28 @@ def login(
 ) -> Token:
     email = form.username.strip().lower()
     limiter = request.app.state.login_limiter
-    ip = client_ip(request)
-    key = f"{ip or '-'}|{email}"
-    wait = limiter.retry_after(key)
-    if wait is not None:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            f"Muitas tentativas. Tente de novo em {wait} segundos.",
-            headers={"Retry-After": str(wait)},
-        )
+    address = f"ip|{ip_key(request)}"
+    account = f"{address}|{email}"
+    limit_attempts(request, address, settings.ip_max_attempts)
+    limit_attempts(request, account, settings.login_max_attempts)
 
     user = db.scalar(select(User).where(User.email == email))
     # Sem usuário, compara com um hash qualquer mesmo assim: o tempo de resposta
     # não revela se o e-mail tem conta.
     stored = user.password_hash if user else request.app.state.dummy_hash
     if not verify_password(form.password, stored) or user is None:
-        limiter.register_failure(key)
         guard = getattr(request.app.state, "ipguard", None)
         if guard:
-            guard.strike(parse_ip(ip))  # senhas erradas de VPN/fora do Brasil contam como suspeita
+            guard.strike(
+                parse_ip(client_ip(request))
+            )  # senhas erradas de VPN/fora do Brasil contam como suspeita
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED,
             "E-mail ou senha incorretos.",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    limiter.reset(key)
+    limiter.reset(account)
+    limiter.forgive(address)
     token = create_access_token(user.id, settings.secret_key, settings.token_minutes)
     return Token(access_token=token, expires_in=settings.token_minutes * 60)
 

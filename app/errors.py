@@ -6,6 +6,7 @@
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DataError, IntegrityError
 
 MESSAGES = {
     "missing": "Campo obrigatório.",
@@ -59,5 +60,23 @@ async def validation_handler(_request: Request, exc: RequestValidationError) -> 
     )
 
 
+async def bad_value_handler(_request: Request, _exc: Exception) -> JSONResponse:
+    """Valor que o banco recusa (ex.: número gigante no endereço, caractere nulo num texto)."""
+    return JSONResponse(
+        {"detail": "Dados inválidos."}, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT
+    )
+
+
+async def repeated_handler(_request: Request, _exc: IntegrityError) -> JSONResponse:
+    """Dois cliques ao mesmo tempo: o primeiro valeu."""
+    return JSONResponse(
+        {"detail": "Isso já foi registrado. Atualize a página."},
+        status_code=status.HTTP_409_CONFLICT,
+    )
+
+
 def register(app: FastAPI) -> None:
     app.add_exception_handler(RequestValidationError, validation_handler)
+    app.add_exception_handler(DataError, bad_value_handler)
+    app.add_exception_handler(OverflowError, bad_value_handler)
+    app.add_exception_handler(IntegrityError, repeated_handler)

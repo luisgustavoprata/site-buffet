@@ -7,6 +7,7 @@ from fastapi import APIRouter, File, HTTPException, Query, Response, UploadFile,
 from fastapi import Path as PathParam
 from sqlalchemy import func, select
 
+from app.config import Settings
 from app.deps import OwnerUser, SessionDep, SettingsDep
 from app.models import BioPhoto, Event, EventPhoto, Image
 from app.schemas import (
@@ -25,8 +26,9 @@ router = APIRouter(tags=["Site"])
 IMAGE_FIELDS = ("hero_image_id", "owner_image_id", "history_image_id")
 
 
-def site_out(db) -> SiteOut:
+def site_out(db, settings: Settings) -> SiteOut:
     out = SiteOut.model_validate(get_site(db))
+    out.team_url = settings.agenda_public_url or None
     photos = db.scalars(select(BioPhoto).order_by(BioPhoto.position, BioPhoto.id))
     out.bio_photos = [BioPhotoOut.model_validate(photo) for photo in photos]
     events, guests = db.execute(select(func.count(Event.id), func.sum(Event.guests))).one()
@@ -39,8 +41,8 @@ def site_out(db) -> SiteOut:
 
 
 @router.get("/site", response_model=SiteOut, summary="Textos e fotos da apresentação")
-def read_site(db: SessionDep) -> SiteOut:
-    return site_out(db)
+def read_site(db: SessionDep, settings: SettingsDep) -> SiteOut:
+    return site_out(db, settings)
 
 
 @router.patch(
@@ -49,7 +51,9 @@ def read_site(db: SessionDep) -> SiteOut:
     summary="Edita a apresentação (só a administração)",
     description="Envie só o que muda. Fotos: primeiro envie em `POST /admin/images`.",
 )
-def update_site(data: SiteUpdate, db: SessionDep, _owner: OwnerUser) -> SiteOut:
+def update_site(
+    data: SiteUpdate, db: SessionDep, settings: SettingsDep, _owner: OwnerUser
+) -> SiteOut:
     site = get_site(db)
     changes = data.model_dump(exclude_unset=True)
     require_images(db, [changes[f] for f in IMAGE_FIELDS if changes.get(f)])
@@ -59,7 +63,7 @@ def update_site(data: SiteUpdate, db: SessionDep, _owner: OwnerUser) -> SiteOut:
             continue  # textos não viram "nulo"; para apagar, envie ""
         setattr(site, field, value)
     delete_unused_images(db, replaced)
-    return site_out(db)
+    return site_out(db, settings)
 
 
 @router.post(
@@ -68,12 +72,14 @@ def update_site(data: SiteUpdate, db: SessionDep, _owner: OwnerUser) -> SiteOut:
     status_code=status.HTTP_201_CREATED,
     summary="Adiciona uma foto à seção Sobre mim",
 )
-def add_bio_photo(data: BioPhotoCreate, db: SessionDep, _owner: OwnerUser) -> SiteOut:
+def add_bio_photo(
+    data: BioPhotoCreate, db: SessionDep, settings: SettingsDep, _owner: OwnerUser
+) -> SiteOut:
     require_images(db, [data.image_id])
     position = (db.scalar(select(func.max(BioPhoto.position))) or 0) + 1
     db.add(BioPhoto(image_id=data.image_id, caption=data.caption, position=position))
     db.flush()
-    return site_out(db)
+    return site_out(db, settings)
 
 
 @router.delete(
@@ -82,14 +88,16 @@ def add_bio_photo(data: BioPhotoCreate, db: SessionDep, _owner: OwnerUser) -> Si
     summary="Tira uma foto da seção Sobre mim",
     responses={404: {"model": ErrorResponse}},
 )
-def remove_bio_photo(photo_id: int, db: SessionDep, _owner: OwnerUser) -> SiteOut:
+def remove_bio_photo(
+    photo_id: int, db: SessionDep, settings: SettingsDep, _owner: OwnerUser
+) -> SiteOut:
     photo = db.get(BioPhoto, photo_id)
     if photo is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Foto não encontrada.")
     image_id = photo.image_id
     db.delete(photo)
     delete_unused_images(db, [image_id])
-    return site_out(db)
+    return site_out(db, settings)
 
 
 @router.post(
