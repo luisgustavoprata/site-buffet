@@ -58,6 +58,7 @@ const ICONS = {
   down: '<path d="M5 9l7 7 7-7"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
   bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"/>',
   heart: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.3a4.3 4.3 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"/>',
 };
 
@@ -757,7 +758,7 @@ const ROUTES = [
   [/^\/painel\/pedidos\/(\d+)$/, (m) => renderAdmin("pedidos", Number(m[1]))],
   [/^\/painel\/resultados$/, () => go("/painel/gestao")], // endereço antigo
   [/^\/painel\/gestao(?:\/([a-z]+))?$/, (m) => renderAdmin("gestao", m[1])],
-  [/^\/painel\/(portfolio|site|clientes|notificacoes)$/, (m) => renderAdmin(m[1])],
+  [/^\/painel\/(portfolio|site|avaliacoes|clientes|notificacoes)$/, (m) => renderAdmin(m[1])],
 ];
 
 let renderSeq = 0;
@@ -931,6 +932,7 @@ function renderPrivacy() {
         ["Cadastro (nome, e-mail, telefone/WhatsApp, cidade e senha): para criar a sua conta e falar com você. A senha é guardada de forma embaralhada, que nem nós conseguimos ler. Base legal: procedimentos preliminares a um contrato, a seu pedido.",
           "Pedido de orçamento (tipo de festa, data, convidados, local, faixa de investimento, detalhes, mensagens e fotos da conversa): para preparar e acompanhar a proposta. Mesma base legal.",
           "Comentários e corações no portfólio: aparecem com o seu primeiro nome e a inicial do sobrenome. Base legal: o seu consentimento ao publicar.",
+          "A avaliação que você envia após o evento só aparece no site, com seu primeiro nome e a inicial, se você autorizar e o buffet publicar; para tirá-la, fale com o buffet ou exclua a conta.",
           "Notificações no aparelho (endereço técnico do navegador): só se você ativar. Base legal: consentimento, que você retira quando quiser.",
           "Novidades e ideias de festa por notificação: só se você marcar a caixa específica, que nunca vem marcada. Base legal: consentimento.",
           "Endereço IP: usado na hora para limitar tentativas de senha e barrar acessos suspeitos, e pode constar nos registros de acesso da hospedagem. Base legal: legítimo interesse em manter o site seguro."],
@@ -2264,7 +2266,7 @@ function deleteAccount() {
   openModal("Excluir minha conta", (close) => {
     const form = h("form", { class: "form", novalidate: true },
       h("p", { class: "form__error", role: "alert", tabindex: "-1" }),
-      h("p", null, "Isto apaga a sua conta, os pedidos de orçamento, as conversas, as fotos enviadas e os comentários. Não dá para desfazer."),
+      h("p", null, "Isto apaga a sua conta, os pedidos de orçamento, as conversas, as fotos enviadas, os comentários e as avaliações. Não dá para desfazer."),
       h("p", { class: "muted" }, "De um evento já fechado fica só o registro, sem os seus dados: data, tipo de festa, número de convidados e faixa de investimento."),
       passwordField({ label: "Digite a sua senha para confirmar", name: "password", autocomplete: "current-password", required: true }),
       h("div", { class: "form__actions" },
@@ -2539,6 +2541,12 @@ async function chatView(quoteId, { back, onStatus } = {}) {
     return select;
   };
   const agendaSlot = h("div", { class: "agenda-slot" });
+  const reviewSlot = h("div", { class: "agenda-slot" });
+  const refreshReview = ({ review, can_review, review_request }) => {
+    Object.assign(quote, { review, can_review, review_request });
+    fill(reviewSlot, owner ? reviewStrip(quote) : reviewBox(quote));
+  };
+  refreshReview(quote);
   const applyUpdate = (updated, { silent = false } = {}) => {
     const changed = updated.status !== quote.status;
     quote.status = updated.status;
@@ -2546,6 +2554,7 @@ async function chatView(quoteId, { back, onStatus } = {}) {
     statusSlot.replaceChildren(statusControl());
     fill(agendaSlot, agendaStrip(quote, applyUpdate));
     if (changed && !silent) toast(`Situação: ${STATUS[updated.status]}.`);
+    if (changed) api.get(`/quotes/${quote.id}`).then(refreshReview).catch(() => {}); // o pedido de avaliação depende da situação
     onStatus?.();
     refreshUnread();
   };
@@ -2613,6 +2622,7 @@ async function chatView(quoteId, { back, onStatus } = {}) {
           if (latest.status !== quote.status) {
             quote.status = latest.status;
             statusSlot.replaceChildren(statusControl());
+            refreshReview(latest);
           }
         }
       }
@@ -2631,8 +2641,90 @@ async function chatView(quoteId, { back, onStatus } = {}) {
     wrapper.append(h("details", { class: "client-details", open: matchMedia("(min-width: 900px)").matches },
       h("summary", null, `Dados do cliente · ${quote.client.name}`), clientCard(quote.client)), agendaSlot);
   }
+  wrapper.append(reviewSlot);
   wrapper.append(chat);
   return wrapper;
+}
+
+/* ---------- Avaliação depois do evento ---------- */
+
+const starRow = (rating) => h("span", { class: "stars", role: "img", "aria-label": `Nota ${rating} de 5` },
+  [1, 2, 3, 4, 5].map((n) => h("span", { class: n <= rating ? "is-on" : "" }, icon("star"))));
+
+/** Área do cliente: enviar a avaliação, ver a enviada e editar enquanto não está no site. */
+function reviewBox(quote) {
+  if (!quote.review && !quote.can_review) return null;
+  const box = h("section", { class: "box", "aria-labelledby": "t-avaliacao" });
+
+  const showSent = () => {
+    const r = quote.review;
+    fill(box,
+      h("div", { class: "box__head" }, h("h2", { id: "t-avaliacao", tabindex: "-1" }, "Sua avaliação"), starRow(r.rating)),
+      h("p", { class: "review-text" }, r.text),
+      h("p", { class: "field__hint" }, r.published
+        ? "Está no site. Para mudar ou tirar, fale com o buffet pela conversa."
+        : r.publish_consent
+        ? "Você autorizou publicar. O buffet decide se ela vai para o site."
+        : "Só o buffet vê. Você não autorizou publicar no site."),
+      quote.can_review && h("div", null,
+        h("button", { class: "btn btn--ghost", type: "button", onclick: () => { showForm(); box.querySelector("input:checked").focus(); } }, "Editar avaliação")));
+  };
+
+  const showForm = () => {
+    const r = quote.review;
+    const form = h("form", { class: "form", novalidate: true },
+      h("p", { class: "form__error", role: "alert", tabindex: "-1" }),
+      h("fieldset", { class: "field stars-field" },
+        h("legend", { class: "field__label" }, "Sua nota"),
+        h("div", { class: "stars stars--pick" }, [1, 2, 3, 4, 5].map((n) => h("label", { title: plural(n, "estrela", "estrelas") },
+          h("input", { class: "sr-only", type: "radio", name: "rating", value: n, checked: r?.rating === n, "aria-label": plural(n, "estrela", "estrelas") }),
+          icon("star")))),
+        h("p", { class: "field__error", "data-error-for": "rating", "aria-live": "polite" })),
+      field({ label: "Conte como foi", name: "text", as: "textarea", rows: 4, maxlength: 600, value: r?.text, hint: "Até 600 letras." }),
+      h("label", { class: "check" }, h("input", { type: "checkbox", name: "publish_consent", checked: Boolean(r?.publish_consent) }),
+        h("span", null, "Autorizo publicar meu texto no site, com meu primeiro nome, a inicial do sobrenome e o tipo de festa (opcional).")),
+      h("div", { class: "form__actions" },
+        r && h("button", { class: "btn btn--ghost", type: "button", onclick: () => { showSent(); box.querySelector("h2").focus(); } }, "Cancelar"),
+        h("button", { class: "btn btn--primary", type: "submit" }, r ? "Salvar avaliação" : "Enviar avaliação")));
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      submitting(form, async () => {
+        const data = formValues(form);
+        const text = data.text.trim();
+        const errors = [
+          !data.rating && { field: "rating", message: "Escolha de 1 a 5 estrelas." },
+          text.length < 3 && { field: "text", message: "Escreva pelo menos uma palavra." },
+        ].filter(Boolean);
+        if (errors.length) throw new ApiError(422, "Confira os campos.", errors);
+        quote.review = await api.put(`/quotes/${quote.id}/review`, { rating: Number(data.rating), text, publish_consent: form.elements.publish_consent.checked });
+        toast(r ? "Avaliação salva." : "Avaliação enviada. Obrigado!");
+        showSent();
+        box.querySelector("h2").focus();
+      });
+    });
+    fill(box,
+      h("div", { class: "box__head" }, h("h2", { id: "t-avaliacao" }, r ? "Editar avaliação" : "Como foi o seu evento?")),
+      form);
+  };
+
+  if (quote.review) showSent();
+  else showForm();
+  return box;
+}
+
+/** Painel, dentro do pedido: pedir a avaliação ou ver a que chegou. */
+function reviewStrip(quote) {
+  const { review: r, review_request: ask } = quote;
+  if (r) {
+    return h("div", { class: "agenda-strip" },
+      h("div", null, h("strong", null, "Avaliação do cliente "), starRow(r.rating), h("p", { class: "review-text" }, r.text)),
+      h("div", { class: "agenda-strip__actions" }, h("a", { class: "btn btn--ghost btn--small", href: "#/painel/avaliacoes" }, "Ver avaliações")));
+  }
+  if (!ask) return null;
+  return h("div", { class: "agenda-strip" },
+    h("div", null, h("strong", null, "O evento já aconteceu"), h("p", null, "O WhatsApp abre com a mensagem pronta. É só conferir e enviar.")),
+    h("div", { class: "agenda-strip__actions" },
+      h("a", { class: "btn btn--primary btn--small", href: ask.whatsapp_url, target: "_blank", rel: "noopener" }, "Pedir avaliação")));
 }
 
 /* ---------- Ligação com a Agenda da equipe ---------- */
@@ -2762,6 +2854,7 @@ const ADMIN_TABS = [
   ["gestao", "Gestão", "#/painel/gestao"],
   ["portfolio", "Portfólio", "#/painel/portfolio"],
   ["site", "Textos e fotos do site", "#/painel/site"],
+  ["avaliacoes", "Avaliações", "#/painel/avaliacoes"],
   ["clientes", "Clientes", "#/painel/clientes"],
   ["notificacoes", "Notificações", "#/painel/notificacoes"],
 ];
@@ -2782,7 +2875,7 @@ async function renderAdmin(tab, openId) {
       h("a", { href: "#", onclick: (e) => { e.preventDefault(); session.logout(); } }, "Sair")),
     main));
   pushInvite();
-  const views = { pedidos: adminQuotes, gestao: adminGestao, portfolio: adminPortfolio, site: adminSite, clientes: adminClients, notificacoes: adminPush };
+  const views = { pedidos: adminQuotes, gestao: adminGestao, portfolio: adminPortfolio, site: adminSite, avaliacoes: adminReviews, clientes: adminClients, notificacoes: adminPush };
   await views[tab](main, openId);
 }
 
@@ -3147,7 +3240,7 @@ async function adminSite(main) {
     }),
     listEditor({
       title: "Depoimentos de clientes", key: "testimonials", save,
-      intro: "Use só depoimentos reais, com a autorização da pessoa. Aparecem no início do site.",
+      intro: "Use só depoimentos reais, com a autorização da pessoa. Aparecem no início do site. Os que vieram da aba Avaliações não podem ser alterados; se tirar um daqui, ele sai do ar.",
       fields: [["name", "Nome (ex.: Júlia e Rafael)", 80], ["event", "Festa (ex.: Casamento)", 80], ["text", "O que a pessoa disse", 600, "textarea"]],
       addLabel: "Adicionar depoimento",
     }),
@@ -3202,6 +3295,8 @@ const SUGGESTED = {
 /** Editor de uma lista do site (perguntas, depoimentos, itens): adicionar, ordenar, tirar. */
 function listEditor({ title, intro, key, fields, addLabel, suggestions, save }) {
   let items = (state.site[key] || []).map((item) => ({ ...item }));
+  // Como a lista estava ao carregar: o servidor recusa se os depoimentos mudaram desde então.
+  let base = state.site[key] || [];
   const rows = h("div", { class: "list-editor" });
   const form = h("form", { class: "box", novalidate: true });
 
@@ -3241,12 +3336,72 @@ function listEditor({ title, intro, key, fields, addLabel, suggestions, save }) 
       .map((item) => Object.fromEntries(fields.map(([name]) => [name, (item[name] || "").trim()])))
       .filter((item) => Object.values(item).some(Boolean));
     submitting(form, async () => {
-      await save({ [key]: clean }, `${title}: salvo.`);
+      const check = key === "testimonials" ? { testimonials_base: base } : {};
+      await save({ [key]: clean, ...check }, `${title}: salvo.`);
+      base = state.site[key] || [];
       items = (state.site[key] || []).map((item) => ({ ...item }));
       draw();
     });
   });
   return form;
+}
+
+/* ---------- Avaliações ---------- */
+
+async function adminReviews(main) {
+  const area = h("div", { class: "review-list" }, loading());
+  fill(main,
+    h("div", { class: "admin__head" },
+      h("div", null, h("h1", null, "Avaliações dos clientes"),
+        h("p", { class: "muted" }, "Só vai para o site o que o cliente autorizou e você publicar."))),
+    area);
+
+  async function load() {
+    try {
+      const list = await api.get("/admin/reviews");
+      fill(area, list.length ? list.map(card)
+        : h("div", { class: "empty" }, "Nenhuma avaliação ainda. Depois do evento, abra o pedido fechado e toque em Pedir avaliação."));
+    } catch (err) {
+      fill(area, h("div", { class: "empty" }, err.message));
+    }
+  }
+
+  /** Faz a ação e mostra a lista como ficou; se o servidor recusar, também (o texto pode ter mudado). */
+  async function act(task, message) {
+    area.querySelectorAll("button").forEach((b) => (b.disabled = true));
+    try {
+      await task();
+      toast(message);
+      state.site = await api.get("/site").catch(() => state.site); // os depoimentos mudaram
+    } catch (err) {
+      toast(err.message, "error");
+    }
+    await load();
+  }
+
+  const askDelete = (r) => openModal("Apagar avaliação?", (close) => h("div", { class: "form" },
+    h("p", null, `A avaliação de ${r.client_name} será apagada${r.published ? " e sai do site" : ""}. Não dá para desfazer.`),
+    h("div", { class: "form__actions" },
+      h("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Voltar"),
+      h("button", { class: "btn btn--danger", type: "button", onclick: () => { close(); act(() => api.del(`/admin/reviews/${r.id}`), "Avaliação apagada."); } }, "Apagar avaliação"))));
+
+  const card = (r) => h("article", { class: "box", "aria-label": `Avaliação de ${r.client_name}` },
+    h("div", { class: "box__head" },
+      h("div", null, h("h2", null, r.client_name),
+        h("p", { class: "muted" }, `${r.event_type} em ${fmtDate(r.event_date)}`)),
+      h("span", { class: `status status--${r.published ? "fechado" : "nao_fechado"}` }, r.published ? "No site" : "Fora do site")),
+    starRow(r.rating),
+    h("p", { class: "review-text" }, r.text),
+    h("p", { class: "field__hint" }, r.published ? `Aparece como ${r.public_name}`
+      : r.publish_consent ? `O cliente autorizou publicar. Vai aparecer como ${r.public_name}` : "O cliente não autorizou publicar no site."),
+    h("div", { class: "form__actions" },
+      h("a", { class: "btn btn--ghost btn--small", href: `#/painel/pedidos/${r.quote_id}` }, "Ver pedido"),
+      h("button", { class: "btn btn--ghost btn--small btn--danger", type: "button", onclick: () => askDelete(r) }, "Apagar"),
+      r.published
+        ? h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => act(() => api.post(`/admin/reviews/${r.id}/unpublish`), "Avaliação fora do site.") }, "Tirar do site")
+        : r.publish_consent && h("button", { class: "btn btn--primary btn--small", type: "button", onclick: () => act(() => api.post(`/admin/reviews/${r.id}/publish`, { updated_at: r.updated_at, public_name: r.public_name }), "Avaliação publicada.") }, "Publicar no site")));
+
+  await load();
 }
 
 /* ---------- Clientes ---------- */

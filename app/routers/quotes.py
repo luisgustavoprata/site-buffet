@@ -25,7 +25,7 @@ from fastapi import (
 from sqlalchemy import and_, func, or_, select, true, update
 from sqlalchemy.orm import Session
 
-from app import agenda, recovery
+from app import agenda, recovery, reviews
 from app.config import Settings
 from app.deps import CurrentUser, OwnerUser, SessionDep, SettingsDep, TodayDep
 from app.models import FinanceEvent, Message, Quote, QuoteStatus, Role, User, utcnow
@@ -40,6 +40,8 @@ from app.schemas import (
     QuoteDetail,
     QuoteOut,
     QuoteStatusUpdate,
+    ReviewOut,
+    ReviewRequest,
     SortQuotes,
     TemporaryPassword,
     Unread,
@@ -254,12 +256,27 @@ def busy_date(data: date, db: SessionDep, _user: CurrentUser) -> BusyDate:
     responses=NOT_FOUND,
 )
 def read_quote(
-    quote_id: int, db: SessionDep, user: CurrentUser, settings: SettingsDep
+    quote_id: int,
+    db: SessionDep,
+    user: CurrentUser,
+    settings: SettingsDep,
+    today: TodayDep,
+    request: Request,
 ) -> QuoteDetail:
     quote = _get_quote(db, quote_id, user)
     _mark_read(quote, user)
     detail = QuoteDetail.model_validate(quote)
     detail.agenda = agenda.describe(quote, settings) if user.is_owner else None
+    review = reviews.of_quote(db, quote.id)
+    detail.review = ReviewOut.model_validate(review) if review else None
+    eligible = reviews.eligible(quote, today)
+    if not user.is_owner:
+        detail.can_review = eligible and not (review and review.published)
+    elif eligible and not review and not quote.client.deleted:
+        base = settings.public_url or str(request.base_url).rstrip("/")
+        if request.headers.get("x-forwarded-proto") == "https":
+            base = base.replace("http://", "https://", 1)
+        detail.review_request = ReviewRequest(**reviews.request_message(quote, base))
     return detail
 
 

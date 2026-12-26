@@ -7,6 +7,7 @@ from fastapi import APIRouter, File, HTTPException, Query, Response, UploadFile,
 from fastapi import Path as PathParam
 from sqlalchemy import func, select
 
+from app import reviews
 from app.config import Settings
 from app.deps import OwnerUser, SessionDep, SettingsDep
 from app.models import BioPhoto, Event, EventPhoto, Image
@@ -57,8 +58,14 @@ def read_site(db: SessionDep, settings: SettingsDep) -> SiteOut:
 def update_site(
     data: SiteUpdate, db: SessionDep, settings: SettingsDep, _owner: OwnerUser
 ) -> SiteOut:
-    site = get_site(db)
-    changes = data.model_dump(exclude_unset=True)
+    changes = data.model_dump(exclude_unset=True, exclude={"testimonials_base"})
+    if changes.get("testimonials") is None:
+        site = get_site(db)
+    else:
+        site = reviews.lock_site(db)
+        base = [item.model_dump() for item in data.testimonials_base]
+        reviews.check_base(site.testimonials or [], base)
+        reviews.reconcile(db, site.testimonials or [], changes["testimonials"])
     require_images(db, [changes[f] for f in IMAGE_FIELDS if changes.get(f)])
     replaced = [getattr(site, f) for f in IMAGE_FIELDS if f in changes]
     for field, value in changes.items():

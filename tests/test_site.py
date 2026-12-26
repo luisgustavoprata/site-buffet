@@ -108,6 +108,7 @@ def test_owner_edits_faq_testimonials_and_included(client, owner):
     payload = {
         "faq": [{"question": "Atendem fora da cidade?", "answer": "Sim, com deslocamento."}],
         "testimonials": [{"name": "Júlia", "event": "Casamento", "text": "Foi lindo!"}],
+        "testimonials_base": [],
         "included": [{"title": "Louças", "text": ""}],
     }
     response = client.patch("/admin/site", json=payload, headers=owner)
@@ -117,7 +118,7 @@ def test_owner_edits_faq_testimonials_and_included(client, owner):
     assert site["testimonials"][0]["name"] == "Júlia"
     too_many = {"faq": [{"question": f"Pergunta {n}", "answer": "x"} for n in range(13)]}
     assert client.patch("/admin/site", json=too_many, headers=owner).status_code == 422
-    bad = {"testimonials": [{"name": "J", "text": "oi"}]}
+    bad = {"testimonials": [{"name": "J", "text": "oi"}], "testimonials_base": []}
     errors = client.patch("/admin/site", json=bad, headers=owner).json()["errors"]
     assert {e["field"] for e in errors} == {"testimonials.0.name", "testimonials.0.text"}
 

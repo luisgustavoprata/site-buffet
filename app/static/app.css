@@ -1543,3 +1543,18 @@ dialog.modal { max-height: calc(100dvh - 32px); }
 .agenda-strip--pending { border-color: var(--accent); background: var(--accent-soft); }
 .agenda-strip__actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .agenda-strip .btn { min-height: 44px; }
+
+/* Avaliação depois do evento */
+.stars { display: inline-flex; gap: 2px; font-size: 20px; color: var(--copper); vertical-align: middle; }
+.stars span { display: inline-flex; }
+.stars .is-on svg { fill: currentColor; }
+.stars-field { margin: 0; padding: 0; border: 0; min-width: 0; }
+.stars-field legend { padding: 0; }
+.stars--pick { font-size: 32px; margin-left: -6px; }
+.stars--pick label { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--radius-s); cursor: pointer; }
+.stars--pick:has(:checked) svg { fill: currentColor; }
+.stars--pick label:has(:checked) ~ label svg { fill: none; }
+.stars--pick label:has(:focus-visible) { outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); }
+.review-text { white-space: pre-line; overflow-wrap: anywhere; }
+.review-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.review-list .btn { min-height: 44px; }

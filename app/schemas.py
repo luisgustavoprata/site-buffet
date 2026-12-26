@@ -1,12 +1,14 @@
 """Formatos de entrada e saída da API (Pydantic v2)."""
 
 import re
+import unicodedata
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     PlainSerializer,
@@ -74,6 +76,16 @@ def _required(value: str | None) -> str:
     return value
 
 
+def _no_controls(value: object) -> object:
+    """Tira os caracteres de controle (menos quebra de linha e tab) antes de contar o tamanho."""
+    if not isinstance(value, str):
+        return value
+    return "".join(
+        c for c in value if c in "\n\t" or (c != "\ufeff" and unicodedata.category(c) != "Cc")
+    )
+
+
+NoControls = BeforeValidator(_no_controls)
 Phone = Annotated[str | None, AfterValidator(_phone)]
 Text = Annotated[str, Field(max_length=4000)]
 
@@ -94,7 +106,7 @@ class ErrorResponse(BaseModel):
 
 
 class UserCreate(Input):
-    name: str = Field(min_length=3, max_length=120)
+    name: Annotated[str, NoControls] = Field(min_length=3, max_length=120)
     email: Email
     phone: Annotated[str, AfterValidator(_phone), AfterValidator(_required)]
     city: str = Field(min_length=2, max_length=80)
@@ -118,7 +130,7 @@ class DeleteAccount(Input):
 
 
 class UserUpdate(Input):
-    name: str | None = Field(default=None, min_length=3, max_length=120)
+    name: Annotated[str | None, NoControls] = Field(default=None, min_length=3, max_length=120)
     phone: Phone = None
     city: str | None = Field(default=None, min_length=2, max_length=80)
     marketing_consent: bool | None = None
@@ -257,6 +269,14 @@ class SiteUpdate(Input):
     faq: list[FaqItem] | None = Field(default=None, max_length=12)
     testimonials: list[Testimonial] | None = Field(default=None, max_length=12)
     included: list[IncludedItem] | None = Field(default=None, max_length=12)
+    # A lista de depoimentos como o painel a carregou: não é gravada, só conferida.
+    testimonials_base: list[Testimonial] | None = None
+
+    @model_validator(mode="after")
+    def check_base(self) -> "SiteUpdate":
+        if self.testimonials is not None and self.testimonials_base is None:
+            raise ValueError("Atualize a página antes de salvar os depoimentos.")
+        return self
 
     @field_validator("email")
     @classmethod
@@ -436,6 +456,40 @@ class ClientOut(Output):
     created_at: UtcDatetime
 
 
+class ReviewIn(Input):
+    rating: int = Field(ge=1, le=5, strict=True)
+    text: Annotated[str, NoControls] = Field(min_length=3, max_length=600)
+    publish_consent: bool = False  # "pode publicar no site": nunca vem marcado
+
+
+class ReviewPublish(Input):
+    updated_at: datetime  # a versão que a administração leu
+    public_name: str  # o nome que a administração viu
+
+
+class ReviewOut(Output):
+    id: int
+    rating: int
+    text: str
+    publish_consent: bool
+    published: bool
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
+
+
+class ReviewAdminOut(ReviewOut):
+    quote_id: int
+    client_name: str
+    event_type: str
+    event_date: date
+    public_name: str  # como aparece (ou apareceria) no site
+
+
+class ReviewRequest(BaseModel):
+    message: str
+    whatsapp_url: str
+
+
 class QuoteOut(Output):
     id: int
     event_type: str
@@ -455,6 +509,10 @@ class QuoteOut(Output):
 
 class QuoteDetail(QuoteOut):
     messages: list[MessageOut]
+    # Só preenchidos em GET /quotes/{id}
+    review: ReviewOut | None = None
+    can_review: bool = False  # o cliente pode enviar ou editar agora
+    review_request: ReviewRequest | None = None  # só a administração
 
 
 class Unread(BaseModel):

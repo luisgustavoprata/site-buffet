@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     Date,
     DateTime,
@@ -243,6 +244,10 @@ class Quote(Base):
     agenda_data: Mapped[str | None] = mapped_column(Text)  # o que foi combinado ao fechar (JSON)
     agenda_state: Mapped[str | None] = mapped_column(String(10))  # nulo, "pending" ou "sent"
     agenda_note: Mapped[str | None] = mapped_column(String(300))  # por que não foi, ou um alerta
+    # Cresce a cada mudança a enviar: a Agenda ignora um envio mais antigo que o já recebido.
+    agenda_version: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    # A Agenda recusou o conteúdo: insistir sozinho não adianta.
+    agenda_refused: Mapped[bool] = mapped_column(default=False, server_default="0")
 
     client: Mapped[User] = relationship(lazy="joined")
     messages: Mapped[list["Message"]] = relationship(
@@ -477,3 +482,26 @@ class MenuContent(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
+
+
+class Review(Base):
+    """Avaliação do cliente depois do evento (uma por pedido fechado)."""
+
+    __tablename__ = "reviews"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    quote_id: Mapped[int] = mapped_column(ForeignKey("quotes.id", ondelete="CASCADE"), unique=True)
+    rating: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text)
+    publish_consent: Mapped[bool] = mapped_column(default=False)
+    # Preenchidos enquanto está no site: é por eles que o depoimento é achado para sair.
+    public_name: Mapped[str | None] = mapped_column(String(80), default=None)
+    public_event: Mapped[str | None] = mapped_column(String(80), default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    quote: Mapped[Quote] = relationship(lazy="joined")
+
+    @property
+    def published(self) -> bool:
+        return self.public_name is not None

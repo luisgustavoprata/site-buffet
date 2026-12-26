@@ -26,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import sessionmaker
 
-from app import backup, errors, webpush
+from app import agenda, backup, errors, webpush
 from app.config import Settings
 from app.database import Base, add_missing_columns, make_engine
 from app.deps import client_ip, get_today
@@ -35,7 +35,7 @@ from app.legal import purge_expired
 from app.models import Image, SiteContent, utcnow
 from app.notifications import remind_stale, run_due
 from app.ratelimit import AttemptLimiter
-from app.routers import auth, gestao, menu, portfolio, push, quotes, site
+from app.routers import auth, gestao, menu, portfolio, push, quotes, reviews, site
 from app.security import hash_password
 from app.seed import DEMO_CLIENT, DEMO_OWNER, ensure_owner, remove_demo_accounts, seed_demo
 from app.services import SITE_ID, delete_orphan_images
@@ -144,6 +144,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tasks.append(asyncio.create_task(backup.daily(settings.database_url)))
         if settings.push_scheduler:
             tasks.append(asyncio.create_task(push_loop()))
+        if settings.agenda_enabled:
+            tasks.append(asyncio.create_task(agenda_loop()))
         if settings.ipguard_enabled and settings.ipguard_refresh:
             tasks.append(asyncio.create_task(ipguard_loop()))
         yield
@@ -188,6 +190,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             except Exception:
                 logging.getLogger(__name__).exception("Falha ao enviar notificações")
             await asyncio.sleep(60)
+
+    async def agenda_loop() -> None:
+        """Reenvia para a Agenda o que ficou pendente enquanto ela estava desligada."""
+        await asyncio.sleep(20)
+        while True:
+            try:
+                await asyncio.to_thread(agenda.retry_pending, session_factory, settings)
+            except Exception:
+                logging.getLogger(__name__).exception("Falha ao reenviar para a Agenda")
+            await asyncio.sleep(120)
 
     description = DESCRIPTION
     if settings.seed_demo:
@@ -386,6 +398,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         site.router,
         portfolio.router,
         quotes.router,
+        reviews.router,
         push.router,
         gestao.router,
         menu.router,

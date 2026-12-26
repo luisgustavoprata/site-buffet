@@ -6,6 +6,7 @@ from datetime import timedelta
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from app import reviews
 from app.config import Settings
 from app.models import (
     EventComment,
@@ -63,6 +64,18 @@ def export_user(db: Session, user: User) -> dict:
             }
             for q in quotes
         ],
+        "avaliacoes": [
+            {
+                "nota": r.rating,
+                "texto": r.text,
+                "autorizou_publicar": r.publish_consent,
+                "publicada_no_site": r.published,
+                "enviada_em": iso(r.created_at),
+                "alterada_em": iso(r.updated_at),
+            }
+            for q in quotes
+            if (r := reviews.of_quote(db, q.id))
+        ],
         "comentarios": [
             {"evento_id": c.event_id, "texto": c.body, "em": iso(c.created_at)}
             for c in db.scalars(select(EventComment).where(EventComment.user_id == user.id))
@@ -89,6 +102,7 @@ def delete_quotes(db: Session, quotes: list[Quote]) -> None:
     """Apaga pedidos, conversas e as fotos enviadas nelas."""
     if not quotes:
         return
+    reviews.remove_for_quotes(db, [q.id for q in quotes])
     _delete_messages(db, [q.id for q in quotes])
     for quote in quotes:
         db.delete(quote)
@@ -99,6 +113,7 @@ def delete_user(db: Session, user: User) -> None:
     """Exclui a conta e o que ela criou. O pedido fechado fica anonimizado: é o registro do evento.
     Os lançamentos financeiros do buffet (valores e nome do evento) ficam: a contabilidade os exige
     por prazo legal."""
+    reviews.lock_site(db)  # mesma ordem de quem avalia (site, depois pedido): nada escapa
     # A trava segura um pedido que a administração esteja fechando neste instante.
     mine = select(Quote).where(Quote.client_id == user.id).with_for_update(of=Quote)
     kept, gone = [], []
@@ -113,6 +128,7 @@ def delete_user(db: Session, user: User) -> None:
         db.delete(user)
         db.flush()
         return
+    reviews.remove_for_quotes(db, [q.id for q in kept])
     _delete_messages(db, [q.id for q in kept])
     for quote in kept:
         quote.location = quote.details = ""

@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 from sqlalchemy import inspect, text
 
+from app.agenda import retry_pending
 from app.config import Settings, check_url
 from app.database import Base, add_missing_columns, make_engine
 from tests.conftest import PASSWORD
@@ -270,6 +271,7 @@ def test_existing_database_gains_the_columns(tmp_path):
     engine = make_engine(f"sqlite:///{tmp_path / 'antigo.db'}")
     Base.metadata.create_all(engine)
     names = {"agenda_ref", "agenda_data", "agenda_state", "agenda_note"}
+    names |= {"agenda_version", "agenda_refused"}
     with engine.begin() as connection:
         for name in names:
             connection.execute(text(f"ALTER TABLE quotes DROP COLUMN {name}"))
@@ -346,3 +348,92 @@ def test_deleting_the_account_with_a_closing_that_never_arrived(client, quote, a
     assert retry(client, quote, owner).status_code == 409  # sem os dados, nada a reenviar
     agenda.answer = (200, {"status": "created"})
     assert close(client, quote, owner)["agenda"]["state"] == "sent"
+
+
+# ---------- Reenvio automático ----------
+
+
+def retry_all(client):
+    state = client.app.state
+    retry_pending(state.session_factory, state.settings)
+
+
+def state_of(client, quote, owner):
+    return client.get(f"/quotes/{quote['id']}", headers=owner).json()["agenda"]["state"]
+
+
+def versions(agenda):
+    return [int(headers["X-Agenda-Version"]) for _, _, headers, _ in agenda.calls]
+
+
+def test_each_change_has_a_higher_version(client, quote, owner, agenda, monkeypatch):
+    monkeypatch.setattr("app.agenda.time.time", lambda: 1_000.0)  # relógio parado
+    close(client, quote, owner)
+    close(client, quote, owner, guests=90)
+    change(client, quote, owner, "em_conversa")
+    retry(client, quote, owner)  # repetir sem mudança mantém a versão
+    assert versions(agenda) == [1000, 1001, 1002, 1002]
+
+
+def test_pending_goes_by_itself(client, quote, owner, agenda):
+    agenda.answer = (503, {})
+    close(client, quote, owner)
+    agenda.answer = (200, {"status": "created"})
+    retry_all(client)
+    assert state_of(client, quote, owner) == "sent"
+    assert versions(agenda)[0] == versions(agenda)[1]
+    retry_all(client)
+    assert len(agenda.calls) == 2
+
+
+@pytest.mark.parametrize("code", [409, 422])
+def test_a_refusal_is_not_repeated_until_something_changes(client, quote, owner, agenda, code):
+    agenda.answer = (code, {"detail": "Não.", "code": "paid", "errors": []})
+    close(client, quote, owner)
+    retry_all(client)
+    assert len(agenda.calls) == 1
+    retry(client, quote, owner)  # o botão do painel continua valendo
+    assert len(agenda.calls) == 2
+    agenda.answer = (503, {})
+    close(client, quote, owner, guests=90)
+    retry_all(client)
+    assert len(agenda.calls) == 4
+
+
+@pytest.mark.parametrize(("code", "calls"), [(401, 1), (404, 1), (429, 1), (500, 2), (503, 2)])
+def test_when_the_round_stops(client, api, quote, ana, owner, agenda, code, calls):
+    agenda.answer = (503, {})
+    close(client, quote, owner)
+    close(client, api.quote(ana), owner)
+    agenda.calls.clear()
+    agenda.answer = (code, {})
+    retry_all(client)
+    assert len(agenda.calls) == calls
+
+
+def test_round_skips_what_has_nothing_to_send(client, quote, ana, owner, agenda):
+    agenda.answer = (503, {})
+    close(client, quote, owner)
+    client.post("/auth/me/delete", json={"password": PASSWORD}, headers=ana)
+    agenda.calls.clear()
+    retry_all(client)
+    assert agenda.calls == []
+
+
+def test_answer_for_an_old_version_is_not_recorded(client, quote, owner, agenda, monkeypatch):
+    def changed_meanwhile(*_args):
+        with client.app.state.session_factory.begin() as db:
+            db.execute(text("UPDATE quotes SET agenda_version = agenda_version + 1"))
+        return {"status": "created"}
+
+    monkeypatch.setattr("app.agenda._call", changed_meanwhile)
+    assert close(client, quote, owner)["agenda"]["state"] == "pending"
+
+
+def test_pending_from_before_the_version_gets_one(client, quote, owner, agenda):
+    agenda.answer = (503, {})
+    close(client, quote, owner)
+    with client.app.state.session_factory.begin() as db:
+        db.execute(text("UPDATE quotes SET agenda_version = 0"))
+    retry_all(client)
+    assert versions(agenda)[-1] > 0
