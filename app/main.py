@@ -192,13 +192,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await asyncio.sleep(60)
 
     async def agenda_loop() -> None:
-        """Reenvia para a Agenda o que ficou pendente enquanto ela estava desligada."""
+        """Envia à Agenda o que ficou pendente e traz de lá os dias com evento e os cancelados."""
         await asyncio.sleep(20)
         while True:
             try:
-                await asyncio.to_thread(agenda.retry_pending, session_factory, settings)
+                for step in (agenda.forget_pending, agenda.retry_pending, agenda.sync):
+                    await asyncio.to_thread(step, session_factory, settings)
             except Exception:
-                logging.getLogger(__name__).exception("Falha ao reenviar para a Agenda")
+                logging.getLogger(__name__).exception("Falha na ligação com a Agenda")
             await asyncio.sleep(120)
 
     description = DESCRIPTION

@@ -1,9 +1,11 @@
 """LGPD: aceite dos termos, novidades, exportação, exclusão e retenção."""
 
 from datetime import timedelta
+from pathlib import Path
 
 from sqlalchemy import func, select
 
+from app.ipguard import COOKIE
 from app.legal import TERMS_VERSION, purge_expired
 from app.models import Image, Message, Quote, QuoteStatus, Role, User, utcnow
 from tests.conftest import PASSWORD, png_bytes
@@ -138,3 +140,11 @@ def test_a_deleted_account_leaves_when_its_last_quote_expires(app, client, api, 
         assert purge_expired(db, app.state.settings)["pedidos_antigos"] == 1
     with app.state.session_factory() as db:
         assert [u.role for u in db.scalars(select(User))] == [Role.OWNER]
+
+
+def test_policy_tells_the_cookie_and_the_team_agenda():
+    code = (Path(__file__).parents[1] / "app" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "O site não usa cookies." not in code
+    assert f"um único cookie, essencial, chamado {COOKIE}:" in code
+    for part in ("vão para a agenda interna do buffet", "também apaga seu nome, telefone, e-mail"):
+        assert part in code

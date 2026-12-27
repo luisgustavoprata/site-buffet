@@ -4,6 +4,9 @@ O fechamento é gravado antes do envio. Se a Agenda estiver desligada, o pedido 
 pendente: o site tenta de novo sozinho, e a administração também pode tentar pelo painel. Repetir é
 seguro: a Agenda reconhece o pedido pelo código (`agenda_ref`) e não duplica nem avisa duas vezes,
 e pela versão (`agenda_version`) não deixa um envio antigo desfazer um novo.
+
+Quem exclui a conta também some da Agenda: até ela confirmar, o site guarda só o código do pedido
+(`AgendaErasure`). E, de tempos em tempos, o site copia de lá os dias com evento e os cancelados.
 """
 
 import http.client
@@ -14,19 +17,22 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from datetime import date
 
 from fastapi import HTTPException, status
-from sqlalchemy import or_, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from app import reviews
 from app.config import Settings
-from app.models import Quote, QuoteStatus
+from app.deps import get_today
+from app.models import AgendaDay, AgendaErasure, Quote, QuoteStatus
 from app.schemas import AgendaOut, ClosingIn
 
 log = logging.getLogger(__name__)
 
 TIMEOUT = 6  # segundos: a administração está esperando na tela
-MAX_ANSWER = 64 * 1024
+MAX_ANSWER = 4 * 1024 * 1024  # a lista de cancelados cresce com os anos
 OFFLINE = "A Agenda não respondeu: ela pode estar desligada. O site tenta de novo sozinho."
 REFUSED = (409, 422)  # o problema é o conteúdo: repetir daria na mesma
 STOP = (None, 401, 404, 429)  # sem resposta ou sem acesso: os outros pedidos também falhariam
@@ -61,7 +67,9 @@ _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedire
 def describe(quote: Quote, settings: Settings) -> AgendaOut:
     return AgendaOut(
         enabled=settings.agenda_enabled,
-        state=quote.agenda_state,
+        state="cancelled"
+        if quote.agenda_cancelled and quote.agenda_state == "sent"
+        else quote.agenda_state,
         note=quote.agenda_note,
         event=json.loads(quote.agenda_data) if quote.agenda_data else None,
     )
@@ -89,6 +97,7 @@ def change_status(
     quote.status = new
     if event is not None:
         quote.agenda_data = event.model_dump_json()
+        quote.event_date = event.date  # o cliente vê a data combinada, não a que pediu
     if closing:
         needed = settings.agenda_enabled and quote.agenda_data and (event or not was_closed)
     else:
@@ -118,6 +127,7 @@ def send(db: Session, quote: Quote, settings: Settings) -> AgendaError | None:
         db.commit()  # nada de transação aberta enquanto a Agenda responde
         failure = None
         try:
+            _forget(db, quote.agenda_ref, settings)  # antes: depois, apagaria os dados novos
             answer = _call(settings, quote.agenda_ref, version, event)
             warning = answer.get("warning")
             state, note, refused = "sent", str(warning) if warning else None, False
@@ -131,7 +141,12 @@ def send(db: Session, quote: Quote, settings: Settings) -> AgendaError | None:
         db.execute(
             update(Quote)
             .where(Quote.id == quote.id, Quote.agenda_version == version)
-            .values(agenda_state=state, agenda_note=note and note[:300], agenda_refused=refused)
+            .values(
+                agenda_state=state,
+                agenda_note=note and note[:300],
+                agenda_refused=refused,
+                agenda_cancelled=False,
+            )
             .execution_options(synchronize_session=False)
         )
         db.commit()
@@ -165,6 +180,67 @@ def retry_pending(session_factory: sessionmaker, settings: Settings) -> None:
             return
 
 
+def forget_later(db: Session, quote: Quote) -> None:
+    """O cliente saiu do site: a Agenda precisa apagar os dados dele, mesmo que esteja desligada."""
+    if quote.agenda_ref:
+        version = _next_version(quote.agenda_version)
+        db.merge(AgendaErasure(reference=quote.agenda_ref, version=version))
+        quote.agenda_version = version + 1  # um cancelamento ainda pendente vai depois
+
+
+def forget_pending(session_factory: sessionmaker, settings: Settings) -> None:
+    with session_factory() as db:
+        for reference in db.scalars(select(AgendaErasure.reference)).all():
+            try:
+                with _sending:
+                    _forget(db, reference, settings)
+            except AgendaError as exc:
+                if exc.status in STOP:
+                    return
+
+
+def _forget(db: Session, reference: str, settings: Settings) -> None:
+    waiting = db.get(AgendaErasure, reference, populate_existing=True)
+    db.commit()
+    if waiting is None:
+        return
+    try:
+        _call(settings, reference, waiting.version, None, action="forget")
+    except AgendaError as exc:
+        if exc.code != "stale":  # "stale": já apagou, e a confirmação se perdeu no caminho
+            raise
+    db.execute(
+        delete(AgendaErasure).where(
+            AgendaErasure.reference == reference, AgendaErasure.version == waiting.version
+        )
+    )
+    db.commit()
+
+
+def sync(session_factory: sessionmaker, settings: Settings) -> None:
+    """Copia da Agenda os dias com evento e os pedidos cancelados lá. Sem resposta, nada muda."""
+    with _sending:
+        try:
+            answer = _request(settings, "GET", "/api/integration/status", expected="days")
+        except AgendaError as exc:
+            log.warning("Não foi possível conferir a Agenda: %s", exc)
+            return
+        today = get_today(settings)
+        days, gone = {date.fromisoformat(day) for day in answer["days"]}, set(answer["cancelled"])
+        with session_factory.begin() as db:
+            db.execute(delete(AgendaDay))
+            db.add_all(AgendaDay(day=day) for day in days)
+            sent = select(Quote).where(
+                Quote.status == QuoteStatus.CLOSED, Quote.agenda_state == "sent"
+            )
+            for quote in db.scalars(sent):
+                quote.event_date = reviews.event_date(quote)  # fechado antes de a data vir junto
+                # A Agenda não cancela evento que já passou: ali só se exclui o lançamento.
+                quote.agenda_cancelled = quote.agenda_ref in gone and (
+                    quote.agenda_cancelled or quote.event_date >= today
+                )
+
+
 def _next_version(previous: int) -> int:
     """A hora em segundos, sempre maior que a anterior (mesmo com o relógio atrasado)."""
     return max(previous + 1, int(time.time()))
@@ -180,20 +256,36 @@ def _event(quote: Quote) -> dict:
     }
 
 
-def _call(settings: Settings, reference: str, version: int, event: dict | None) -> dict:
-    """PUT com o evento, ou o cancelamento quando não há evento."""
+def _call(
+    settings: Settings, reference: str, version: int, event: dict | None, action: str = "cancel"
+) -> dict:
+    """PUT com o evento ou, sem evento, a ação: cancelar, ou esquecer o cliente ("forget")."""
+    path = f"/api/integration/events/{reference}"
+    headers = {"X-Agenda-Version": str(version)}
+    if event:
+        return _request(settings, "PUT", path, event, headers)
+    return _request(settings, "POST", f"{path}/{action}", {}, headers)
+
+
+def _request(
+    settings: Settings,
+    method: str,
+    path: str,
+    body: dict | None = None,
+    headers: dict | None = None,
+    expected: str = "status",
+) -> dict:
     if not settings.agenda_enabled:
         raise AgendaError("A ligação com a Agenda não está configurada neste site.")
-    path = f"/api/integration/events/{reference}"
     request = urllib.request.Request(
-        settings.agenda_url + (path if event else f"{path}/cancel"),
-        data=json.dumps(event or {}).encode(),
-        method="PUT" if event else "POST",
+        settings.agenda_url + path,
+        data=None if body is None else json.dumps(body).encode(),
+        method=method,
         headers={
             "Authorization": f"Bearer {settings.integration_token}",
             "Content-Type": "application/json",
             "X-Agenda": "1",
-            "X-Agenda-Version": str(version),
+            **(headers or {}),
         },
     )
     try:
@@ -210,7 +302,7 @@ def _call(settings: Settings, reference: str, version: int, event: dict | None) 
     except (OSError, ValueError, http.client.HTTPException) as exc:
         log.warning("Sem resposta da Agenda (%s)", type(exc).__name__)
         raise AgendaError(OFFLINE) from None
-    if "status" not in answer:  # outro programa respondeu nesse endereço: nada foi lançado
+    if expected not in answer:  # outro programa respondeu nesse endereço: nada foi lançado
         raise AgendaError("O endereço configurado (AGENDA_URL) não é o da Agenda.")
     return answer
 

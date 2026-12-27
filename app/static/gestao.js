@@ -143,12 +143,12 @@ async function confirmDelete(message, path, after) {
 
 /** Formulário num diálogo. `fields` monta os campos; `collect` transforma os valores para a API. */
 function formModal(title, { fields, collect, save, submitLabel = "Salvar", onSaved }) {
-  openModal(title, (close) => {
+  openModal(title, (close, dismiss) => {
     const form = h("form", { class: "form", novalidate: true },
       fields(),
       h("p", { class: "form__error", role: "alert", tabindex: "-1" }),
       h("div", { class: "form__actions" },
-        h("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Cancelar"),
+        h("button", { class: "btn btn--ghost", type: "button", onclick: dismiss }, "Cancelar"),
         h("button", { class: "btn btn--primary", type: "submit" }, submitLabel)));
     form.addEventListener("submit", (e) => {
       e.preventDefault();
@@ -162,7 +162,7 @@ function formModal(title, { fields, collect, save, submitLabel = "Salvar", onSav
       });
     });
     return form;
-  });
+  }, { guard: true });
 }
 
 /** Converte campos numéricos (com vírgula) e avisa no próprio campo se algo não for número. */
@@ -211,7 +211,7 @@ function stockInForm(row, onSaved) {
 const NEW_ITEM = "novo";
 
 function receiptModal(onSaved) {
-  openModal("Ler cupom de compra", (close) => {
+  openModal("Ler cupom de compra", (close, dismiss) => {
     const body = h("div", { class: "rcp" });
     const show = (...kids) => fill(body, ...kids);
     const picker = h("input", { type: "file", accept: "image/*", capture: "environment", class: "rcp__file", id: "rcp-file", "aria-label": "Foto do cupom" });
@@ -245,7 +245,7 @@ function receiptModal(onSaved) {
     show(
       h("p", { class: "field__hint" }, "Tire uma foto do cupom, com boa luz e o papel esticado. Nada é gravado antes de você conferir."),
       h("label", { class: "btn btn--ghost", for: "rcp-file" }, "Tirar foto ou escolher imagem"), picker, preview, error,
-      h("div", { class: "form__actions" }, h("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Cancelar"), go));
+      h("div", { class: "form__actions" }, h("button", { class: "btn btn--ghost", type: "button", onclick: dismiss }, "Cancelar"), go));
 
     function review(found) {
       const rows = h("tbody");
@@ -357,10 +357,10 @@ function receiptModal(onSaved) {
           h("thead", null, h("tr", null, ["Insumo", "Quantidade", "Valor unit. (R$)", "Total (R$)", ""].map((t) => h("th", { scope: "col" }, t)))), rows)),
         h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => { addLine(); lines.at(-1).select.focus(); } }, "+ Acrescentar item"),
         h("p", { class: "rcp__sum" }, "Total da compra: ", sum), warn, err,
-        h("div", { class: "form__actions" }, h("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Cancelar"), save));
+        h("div", { class: "form__actions" }, h("button", { class: "btn btn--ghost", type: "button", onclick: dismiss }, "Cancelar"), save));
     }
     return body;
-  }, { className: "modal--wide" });
+  }, { className: "modal--wide", guard: true });
 }
 
 function stockOutForm(row, onSaved, preset = {}) {
@@ -656,7 +656,7 @@ async function finResumo(content) {
     });
 
     const ev = d.events;
-    C.ev.note.textContent = ev.length ? "passe o mouse para ver a margem" : "nenhum evento realizado";
+    C.ev.note.textContent = ev.length ? `${matchMedia("(hover: hover)").matches ? "passe o mouse" : "toque na barra"} para ver a margem` : "nenhum evento realizado";
     draw("ev", {
       type: "bar",
       data: { labels: ev.map((e) => e.code), datasets: [
@@ -942,17 +942,25 @@ async function finPrecificacao(content) {
   let current = sims[0] ? structuredClone(sims[0]) : null;
   const listEl = h("div", { class: "fin-sims" });
   const editor = h("div", { class: "fin-pricing" });
+  const touched = () => { editor.dataset.dirty = ""; };
+  editor.addEventListener("input", touched);
+  // Antes de trocar de simulação: pergunta só se houver alteração.
+  const leave = () => {
+    if ("dirty" in editor.dataset && !confirm(LOSE_CHANGES)) return false;
+    delete editor.dataset.dirty;
+    return true;
+  };
   fill(content,
     h("div", { class: "fin-bar" },
       h("p", { class: "muted" }, "Monte o cardápio com o consumo por convidado. Insumos pelo custo médio do estoque; mão de obra e custos fixos pelo histórico do DRE."),
-      h("div", { class: "fin-filters" }, h("button", { class: "btn btn--primary btn--small", type: "button", onclick: () => { current = blank(); paintAll(); } }, "Nova simulação"))),
+      h("div", { class: "fin-filters" }, h("button", { class: "btn btn--primary btn--small", type: "button", onclick: () => { if (leave()) { current = blank(); paintAll(); } } }, "Nova simulação"))),
     listEl, editor);
 
   function blank() {
     return { id: null, name: "Nova simulação", event_type: gdata.config.event_types[0] || "", guests: 100, safety_margin: 0.1, profit_margin: 0.2, charged_per_guest: null, items: [] };
   }
   function paintList() {
-    fill(listEl, sims.map((s) => h("button", { class: "chip", type: "button", "aria-pressed": String(current?.id === s.id), onclick: () => { current = structuredClone(s); paintAll(); } }, s.name)));
+    fill(listEl, sims.map((s) => h("button", { class: "chip", type: "button", "aria-pressed": String(current?.id === s.id), onclick: () => { if (leave()) { current = structuredClone(s); paintAll(); } } }, s.name)));
   }
   function paintAll() {
     paintList();
@@ -990,7 +998,7 @@ async function finPrecificacao(content) {
         h("td", { class: "num" }, line ? `${qty(line.quantity)} ${line.unit}` : "–"),
         h("td", { class: "num" }, line ? BRL.format(line.total) : "–"),
         h("td", { class: "num" }, line?.missing ? `${qty(line.missing)} ${line.unit}` : "–"),
-        h("td", null, h("button", { class: "link-btn fin-del", type: "button", onclick: () => { sim.items.splice(i, 1); paintItems(); recalc(); } }, "Tirar")));
+        h("td", null, h("button", { class: "link-btn fin-del", type: "button", onclick: () => { sim.items.splice(i, 1); touched(); paintItems(); recalc(); } }, "Tirar")));
     }) : emptyRow(7, "Adicione os itens do cardápio."));
     let lastResult = null;
 
@@ -1009,10 +1017,10 @@ async function finPrecificacao(content) {
         h("div", { class: "table-wrap", tabindex: "0", role: "region", "aria-label": "Tabela (role para ver mais colunas)" }, h("table", { class: "fin-table fin-table--edit" },
           h("thead", null, h("tr", null, ["Tipo", "Insumo", "Por convidado", "Quantidade total", "Custo", "Falta comprar", ""].map((t) => h("th", null, t)))), itemsBody)),
         h("div", { class: "form__actions fin-actions-row" },
-          h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => { sim.items.push({ item_id: null, kind: "Comida", per_guest: 0 }); paintItems(); } }, "+ Item do cardápio"),
+          h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => { sim.items.push({ item_id: null, kind: "Comida", per_guest: 0 }); touched(); paintItems(); } }, "+ Item do cardápio"),
           h("span", { style: "flex:1" }),
           sim.id && h("button", { class: "btn btn--ghost btn--small fin-del", type: "button", onclick: remove }, "Apagar"),
-          sim.id && h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => { current = { ...structuredClone(sim), id: null, name: `${sim.name} (cópia)` }; paintAll(); } }, "Duplicar"),
+          sim.id && h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => { current = { ...structuredClone(sim), id: null, name: `${sim.name} (cópia)` }; touched(); paintAll(); } }, "Duplicar"),
           h("button", { class: "btn btn--primary btn--small", type: "button", onclick: save }, "Salvar simulação"))),
       result);
     paintItems();
@@ -1069,6 +1077,7 @@ async function finPrecificacao(content) {
         const saved = sim.id ? await api.put(`${G}/precificacao/${sim.id}`, payload()) : await api.post(`${G}/precificacao`, payload());
         sims = await api.get(`${G}/precificacao`);
         current = structuredClone(saved);
+        delete editor.dataset.dirty;
         toast("Simulação salva.");
         paintAll();
       } catch (e) {
@@ -1078,6 +1087,7 @@ async function finPrecificacao(content) {
     async function remove() {
       if (!confirm(`Apagar a simulação “${sim.name}”?`)) return;
       await api.del(`${G}/precificacao/${sim.id}`);
+      delete editor.dataset.dirty;
       sims = await api.get(`${G}/precificacao`);
       current = sims[0] ? structuredClone(sims[0]) : null;
       paintAll();
@@ -1174,6 +1184,8 @@ async function finCardapio(content) {
           h("ul", null, [...menu.included, ...menu.notes].map((t) => h("li", null, t))))));
   }
 
+  const changed = () => { body.querySelector("form").dataset.dirty = ""; };
+
   function editor() {
     const area = (label, name, value, rows, hint) => field({ label, name, as: "textarea", rows, value, hint });
     const pkgBoxes = menu.packages.map((p, i) => {
@@ -1200,7 +1212,7 @@ async function finCardapio(content) {
           h("div", { class: "field" }, h("label", { class: "field__label" }, "Foto"), photo,
             h("button", { class: "link-btn", type: "button", style: "justify-self:start;margin-top:6px", onclick: () => upload.click() }, "Enviar outra foto"), upload)),
         area("O que vem no pacote", `p${i}_sections`, sectionsToText(p.sections), 14, "“# ” abre uma etapa (ex.: # Jantar), “## ” um grupo (ex.: ## Queijos) e cada linha é um item."),
-        h("button", { class: "link-btn fin-del", type: "button", onclick: () => { if (confirm(`Tirar o ${p.name} do cardápio?`)) { collect(); menu.packages.splice(i, 1); editor(); } } }, "Tirar este pacote"));
+        h("button", { class: "link-btn fin-del", type: "button", onclick: () => { if (confirm(`Tirar o ${p.name} do cardápio?`)) { collect(); menu.packages.splice(i, 1); editor(); changed(); } } }, "Tirar este pacote"));
     });
     const form = h("form", { class: "form fin-menu", novalidate: true },
       h("div", { class: "box" },
@@ -1213,6 +1225,7 @@ async function finCardapio(content) {
         collect();
         menu.packages.push({ name: `Buffet ${menu.packages.length + 1}`, subtitle: "", description: "", image: "", prices: [], sections: [] });
         editor();
+        changed();
       } }, "+ Novo pacote"),
       h("div", { class: "box" },
         h("h2", null, "Bebidas, coquetéis e observações"),
@@ -1235,7 +1248,11 @@ async function finCardapio(content) {
           editor();
         } }, "Voltar ao cardápio do PDF"),
         h("span", { style: "flex:1" }),
-        h("button", { class: "btn btn--ghost", type: "button", onclick: view }, "Cancelar"),
+        h("button", { class: "btn btn--ghost", type: "button", onclick: async () => {
+          if ("dirty" in form.dataset && !confirm(LOSE_CHANGES)) return;
+          menu = await api.get("/admin/menu"); // desfaz também pacote incluído ou tirado
+          view();
+        } }, "Cancelar"),
         h("button", { class: "btn btn--primary", type: "submit" }, "Salvar cardápio")));
 
     function collect() {
@@ -1274,10 +1291,13 @@ async function finCardapio(content) {
         if (bad) throw Object.assign(new Error(`Confira os valores do ${bad.name}: use “Marca: 240”, um por linha.`), { errors: [] });
         const { updated_at, ...payload } = menu;
         menu = await api.put("/admin/menu", payload);
+        delete form.dataset.dirty;
         toast("Cardápio salvo. Já aparece no site.");
         view();
       });
     });
+    const touched = () => { form.dataset.dirty = ""; };
+    form.addEventListener("input", touched);
     fill(body, form);
     form.querySelector("input")?.focus();
   }
@@ -1287,7 +1307,7 @@ async function finCardapio(content) {
       h("p", { class: "muted" }, "O cardápio do buffet, o mesmo que aparece na página inicial do site. Busque um prato para ver em que pacote ele está."),
       h("div", { class: "fin-filters" }, search,
         h("a", { class: "btn btn--ghost btn--small", href: "#/cardapio" }, "Ver no site"),
-        h("button", { class: "btn btn--primary btn--small", type: "button", onclick: editor }, "Editar cardápio"))),
+        h("button", { class: "btn btn--primary btn--small", type: "button", onclick: () => { if (!body.querySelector("form")) editor(); } }, "Editar cardápio"))),
     results, body);
   view();
 }
@@ -1306,6 +1326,7 @@ async function finConfig(content, reload) {
     h("div", { class: "form__row" }, listArea("Tipos de evento", "event_types", c.event_types), listArea("Formas de pagamento", "payment_methods", c.payment_methods)),
     h("p", { class: "form__error", role: "alert", tabindex: "-1" }),
     h("div", { class: "form__actions" }, h("button", { class: "btn btn--primary", type: "submit" }, "Salvar")));
+  form.addEventListener("input", () => { form.dataset.dirty = ""; });
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     submitting(form, async () => {
@@ -1313,6 +1334,7 @@ async function finConfig(content, reload) {
       const lines = (s) => [...new Set(String(s).split("\n").map((x) => x.trim()).filter(Boolean))];
       await api.put(`${G}/config`, { tax_rate: v.tax_rate / 100, income_tax_rate: v.income_tax_rate / 100,
         item_categories: lines(v.item_categories), units: lines(v.units), event_types: lines(v.event_types), payment_methods: lines(v.payment_methods) });
+      delete form.dataset.dirty;
       toast("Configurações salvas.");
       reload();
     });

@@ -7,6 +7,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from app import receipt
+from tests.conftest import png_bytes
 from tests.test_gestao import G, gestao  # noqa: F401
 
 CUPOM = """SUPERMERCADO BOM PRECO LTDA
@@ -139,6 +140,15 @@ def test_reading_a_photo_end_to_end(client, owner, gestao):  # noqa: F811
     assert (
         got["items"] and got["items"][0]["item_id"]
     )  # os dígitos podem sair errados: por isso a conferência
+
+
+def test_only_photo_formats_are_opened():
+    """Foto de celular (JPEG, também o duplo), captura de tela (PNG) e imagem do WhatsApp (WebP)."""
+    for fmt in ("JPEG", "MPO", "PNG", "WEBP"):
+        assert receipt.prepare(png_bytes(fmt=fmt)).startswith(b"\x89PNG")
+    for fmt in ("GIF", "BMP", "TIFF", "PPM", "ICO"):
+        with pytest.raises(OSError):
+            receipt.prepare(png_bytes(fmt=fmt))
 
 
 def test_not_an_image_is_rejected(client, owner):

@@ -3,14 +3,15 @@
 import secrets
 from datetime import timedelta
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from app import reviews
+from app import agenda, reviews
 from app.config import Settings
 from app.models import (
     EventComment,
     EventLike,
+    FinanceEvent,
     Image,
     Message,
     PasswordReset,
@@ -98,13 +99,24 @@ def _delete_messages(db: Session, ids: list[int]) -> None:
         db.execute(delete(Image).where(Image.id.in_(images)))
 
 
+def _forget_elsewhere(db: Session, quote: Quote) -> None:
+    """O que foi copiado do pedido: a Agenda e o local, na anotação do lançamento financeiro."""
+    agenda.forget_later(db, quote)
+    db.execute(
+        update(FinanceEvent)
+        .where(FinanceEvent.quote_id == quote.id, FinanceEvent.notes == quote.location)
+        .values(notes="")
+    )
+
+
 def delete_quotes(db: Session, quotes: list[Quote]) -> None:
-    """Apaga pedidos, conversas e as fotos enviadas nelas."""
+    """Apaga pedidos, conversas e fotos daqui, e os dados do cliente na Agenda."""
     if not quotes:
         return
     reviews.remove_for_quotes(db, [q.id for q in quotes])
     _delete_messages(db, [q.id for q in quotes])
     for quote in quotes:
+        _forget_elsewhere(db, quote)
         db.delete(quote)
     db.flush()
 
@@ -131,6 +143,7 @@ def delete_user(db: Session, user: User) -> None:
     reviews.remove_for_quotes(db, [q.id for q in kept])
     _delete_messages(db, [q.id for q in kept])
     for quote in kept:
+        _forget_elsewhere(db, quote)
         quote.location = quote.details = ""
         quote.agenda_data = quote.agenda_note = None
         if quote.status != QuoteStatus.CLOSED:

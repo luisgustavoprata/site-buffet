@@ -16,6 +16,8 @@ from datetime import date
 
 from PIL import Image, ImageFilter, ImageOps
 
+from app.images import ALLOWED_FORMATS
+
 MAX_PIXELS = 40_000_000
 _slots = threading.BoundedSemaphore(2)  # o OCR é pesado: no máximo dois ao mesmo tempo
 
@@ -61,7 +63,7 @@ def prepare(data: bytes) -> bytes:
     """Imagem em tons de cinza, de bom tamanho e com contraste, para o OCR ler melhor."""
     too_big = ValueError("A foto é grande demais. Tire de novo com menos resolução.")
     try:
-        with Image.open(io.BytesIO(data)) as im:
+        with Image.open(io.BytesIO(data), formats=ALLOWED_FORMATS) as im:
             if im.width * im.height > MAX_PIXELS:
                 raise too_big
             im = ImageOps.exif_transpose(im).convert("L")

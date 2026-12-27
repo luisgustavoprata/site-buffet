@@ -236,8 +236,9 @@ async function submitting(form, task) {
 
 /* ---------- Diálogo ---------- */
 
-function openModal(title, build, { onClose, className = "" } = {}) {
+function openModal(title, build, { onClose, className = "", guard = false } = {}) {
   let closed = false;
+  let dirty = false;
   const close = () => {
     if (closed) return;
     closed = true;
@@ -246,13 +247,22 @@ function openModal(title, build, { onClose, className = "" } = {}) {
     dialog.remove();
   };
   const dialog = h("dialog", { class: `modal ${className}`.trim(), "aria-label": title });
+  // Fechar, Esc e Cancelar passam por aqui; `close` (depois de salvar) não pergunta.
+  const dismiss = () => {
+    if (!guard || !dirty || confirm("Descartar o que você preencheu? Nada foi salvo ainda.")) close();
+  };
+  if (guard) {
+    dialog.addEventListener("input", () => { dirty = true; dialog.dataset.dirty = ""; });
+    // Um segundo Esc fecha o diálogo sem perguntar: ele volta, com o que foi digitado.
+    dialog.addEventListener("close", () => { if (!closed) dialog.showModal(); });
+  }
   dialog.append(
     h("div", { class: "modal__head" }, h("h2", null, title),
-      h("button", { class: "icon-btn", type: "button", "aria-label": "Fechar", onclick: close }, icon("close"))),
-    h("div", { class: "modal__body" }, build(close)));
+      h("button", { class: "icon-btn", type: "button", "aria-label": "Fechar", onclick: dismiss }, icon("close"))),
+    h("div", { class: "modal__body" }, build(close, dismiss)));
   dialog.addEventListener("cancel", (e) => {
     e.preventDefault();
-    close();
+    dismiss();
   });
   document.body.append(dialog);
   dialog.showModal();
@@ -374,7 +384,8 @@ const session = {
     if (!(api.token || memoryToken)) return;
     try {
       state.user = await api.get("/auth/me");
-    } catch {
+    } catch (err) {
+      if (err.status !== 401) throw err; // sem rede: a conta continua, e a tela oferece tentar de novo
       api.token = null;
     }
   },
@@ -384,15 +395,53 @@ const session = {
     state.unread = { unread: 0, new_quotes: 0 };
   },
   async logout() {
+    if (unsaved() && !confirm(LOSE_CHANGES)) return;
+    discardChanges();
     await push.disable().catch(() => {}); // o aparelho para de receber avisos desta conta
     document.querySelector(".push-invite")?.remove();
     this.clear();
+    signedOut();
     toast("Você saiu da sua conta.");
     go("/");
   },
 };
 
 const isOwner = () => state.user?.role === "owner";
+
+/* O pedido ainda não enviado fica nesta aba: o "voltar" do celular ou recarregar não apaga o que foi digitado. */
+const QUOTE_DRAFT = "buffet.pedido";
+function dropDraft() {
+  try {
+    sessionStorage.removeItem(QUOTE_DRAFT);
+  } catch {
+    /* navegador sem armazenamento: não há rascunho */
+  }
+}
+
+/** A pessoa saiu de propósito: apaga o rascunho e avisa as outras abas. */
+const SIGNED_OUT = "buffet.saiu";
+function signedOut() {
+  dropDraft();
+  try {
+    localStorage.setItem(SIGNED_OUT, String(Date.now()));
+  } catch {
+    /* sem armazenamento, as abas também não dividem a conta */
+  }
+}
+
+/* Alterações que se perderiam ao sair da tela. */
+const LOSE_CHANGES = "Sair sem salvar? O que você mudou nesta tela será perdido.";
+const unsaved = () => state.user && document.querySelector("#root [data-dirty], dialog.modal[data-dirty]");
+const discardChanges = () => document.querySelectorAll("[data-dirty]").forEach((el) => delete el.dataset.dirty);
+
+/* Outra aba saiu ou entrou com outra conta: esta recarrega, para nada ir parar na conta errada. */
+window.addEventListener("storage", async (e) => {
+  if (!state.user) return;
+  if (e.key === SIGNED_OUT) dropDraft();
+  else if (e.key !== TOKEN_KEY || !e.newValue || (await api.get("/auth/me").catch(() => null))?.id === state.user.id) return;
+  discardChanges();
+  location.reload();
+});
 
 async function refreshUnread() {
   if (!state.user) return;
@@ -786,12 +835,22 @@ async function boot() {
     state.demo = Boolean(health?.demo);
     document.title = site.business_name;
   } catch (err) {
-    fill(root(), h("div", { class: "loading" }, err.message));
+    fill(root(), retryBox(err.message, () => location.reload()));
     return;
   }
   refreshUnread();
   push.register().then(() => push.sync());
+  // Recarregou com uma foto aberta: desfaz a entrada dela, senão o "voltar" pediria dois toques.
+  if (history.state?.lightbox) history.back();
+  // Tela ou diálogo com alteração não salva: pergunta antes de trocar.
+  let shown = location.hash;
+  window.addEventListener("beforeunload", (e) => { if (unsaved()) e.preventDefault(); });
   window.addEventListener("hashchange", () => {
+    if (unsaved() && !confirm(LOSE_CHANGES)) {
+      history.replaceState(history.state, "", shown || "#/");
+      return;
+    }
+    shown = location.hash;
     window.scrollTo(0, 0);
     render();
   });
@@ -931,11 +990,12 @@ function renderPrivacy() {
       ["Quais dados guardamos e por quê",
         ["Cadastro (nome, e-mail, telefone/WhatsApp, cidade e senha): para criar a sua conta e falar com você. A senha é guardada de forma embaralhada, que nem nós conseguimos ler. Base legal: procedimentos preliminares a um contrato, a seu pedido.",
           "Pedido de orçamento (tipo de festa, data, convidados, local, faixa de investimento, detalhes, mensagens e fotos da conversa): para preparar e acompanhar a proposta. Mesma base legal.",
+          s.team_url && "Evento fechado: seu nome, telefone, e-mail, o local, os horários e as observações vão para a agenda interna do buffet, para organizar a equipe. O telefone e o e-mail só aparecem para a administração e para quem vai trabalhar no seu evento. Base legal: execução do contrato.",
           "Comentários e corações no portfólio: aparecem com o seu primeiro nome e a inicial do sobrenome. Base legal: o seu consentimento ao publicar.",
           "A avaliação que você envia após o evento só aparece no site, com seu primeiro nome e a inicial, se você autorizar e o buffet publicar; para tirá-la, fale com o buffet ou exclua a conta.",
           "Notificações no aparelho (endereço técnico do navegador): só se você ativar. Base legal: consentimento, que você retira quando quiser.",
           "Novidades e ideias de festa por notificação: só se você marcar a caixa específica, que nunca vem marcada. Base legal: consentimento.",
-          "Endereço IP: usado na hora para limitar tentativas de senha e barrar acessos suspeitos, e pode constar nos registros de acesso da hospedagem. Base legal: legítimo interesse em manter o site seguro."],
+          "Endereço IP: usado na hora para limitar tentativas de senha e barrar acessos suspeitos, e pode constar nos registros de acesso da hospedagem. Base legal: legítimo interesse em manter o site seguro."].filter(Boolean),
         "Não coletamos CPF, dados de cartão, localização nem dados sensíveis. Pedimos só o necessário para o orçamento.",
         "Quando um evento é fechado, o buffet registra o nome do cliente e os valores na sua contabilidade. Esses registros financeiros são mantidos pelo prazo da lei (5 anos) mesmo que você exclua a conta."],
       ["Com quem os dados são compartilhados",
@@ -946,13 +1006,14 @@ function renderPrivacy() {
           s.reset_by_email && "Provedor de e-mail do buffet: recebe o seu endereço de e-mail para entregar o link de senha nova, só quando você pede."].filter(Boolean),
         "Os links para WhatsApp e Instagram abrem os serviços deles; ao clicar, valem as regras de privacidade de cada um. Este site não usa Google Analytics, Meta Pixel, anúncios nem outros rastreadores."],
       ["Cookies e armazenamento no aparelho",
-        "O site não usa cookies. Guarda no seu navegador apenas: o acesso à sua conta (para você continuar logado), o lembrete de que você já viu o aviso de privacidade ou o convite de notificações, e o rascunho do cadastro enquanto a aba está aberta. São itens essenciais ao funcionamento e não rastreiam você. As fontes de letra são servidas pelo próprio site."],
+        "O site usa um único cookie, essencial, chamado seguranca: ele só é gravado se o seu acesso passar pela verificação de segurança, comprova que ela foi feita e vale por até 24 horas. Além dele, o site guarda no seu navegador apenas: o acesso à sua conta (para você continuar logado), o lembrete de que você já viu o aviso de privacidade ou o convite de notificações, e o rascunho do cadastro e do pedido de orçamento enquanto a aba está aberta. São itens essenciais ao funcionamento e não rastreiam você. As fontes de letra são servidas pelo próprio site."],
       ["Por quanto tempo guardamos",
         ["Pedidos que não fecharam: 12 meses depois da última mensagem, e depois são apagados.",
           "Pedidos fechados: 5 anos depois da última mensagem (prazo fiscal e de defesa do consumidor).",
           "Contas que nunca pediram orçamento nem comentaram: 24 meses, e depois são apagadas.",
           "Conta excluída por você: apagamos na hora a conta, os pedidos, as conversas, as fotos enviadas, os comentários e as notificações, exceto os registros financeiros acima. De um evento já fechado fica só o registro sem os seus dados (data, tipo de festa, número de convidados e faixa de investimento).",
-          "Cópias de segurança: só as 14 mais recentes são guardadas; o que foi apagado some delas conforme são substituídas."]],
+          s.team_url && "Na agenda interna do buffet, a exclusão da conta também apaga seu nome, telefone, e-mail, o endereço e as observações enviadas pelo site. Se ela estiver desligada na hora, isso acontece assim que voltar a funcionar.",
+          "Cópias de segurança: só as mais recentes são guardadas (no máximo 30); o que foi apagado some delas conforme são substituídas."].filter(Boolean)],
       ["Seus direitos (LGPD, art. 18)",
         "Você pode, a qualquer momento e sem custo:",
         ["confirmar que tratamos seus dados e acessá-los: em Minha conta, botão Baixar meus dados (arquivo que serve também para portabilidade);",
@@ -1538,11 +1599,20 @@ function lightbox(ids, start, title) {
     index = (index + d + ids.length) % ids.length;
     show();
   };
-  const close = () => {
+  let open = true;
+  const teardown = () => {
+    if (!open) return;
+    open = false;
     box.remove();
     document.removeEventListener("keydown", keys);
+    window.removeEventListener("popstate", teardown);
     document.body.style.overflow = "";
     opener?.focus();
+  };
+  // Fechando pela tela, desfaz a entrada que a foto criou no histórico.
+  const close = () => {
+    teardown();
+    if (history.state?.lightbox) history.back();
   };
   const keys = (e) => {
     if (e.key === "Escape") close();
@@ -1570,7 +1640,9 @@ function lightbox(ids, start, title) {
   document.body.style.overflow = "hidden";
   show();
   document.addEventListener("keydown", keys);
-  onLeave(close);
+  history.pushState({ lightbox: true }, "");
+  window.addEventListener("popstate", teardown);
+  onLeave(teardown);
   closeBtn.focus();
 }
 
@@ -1666,8 +1738,13 @@ function renderAuth(mode, query) {
     const v = formValues(form);
     submitting(form, async () => {
       if (!isLogin) {
-        if (!form.elements.accept_terms.checked) {
-          showErrors(form, { errors: [{ field: "accept_terms", message: "Para criar a conta, aceite os Termos de uso e a Política de privacidade." }] });
+        // Todos os erros de uma vez, na ordem da tela.
+        const errors = draftFields.concat("password").filter((name) => !v[name].trim())
+          .map((field) => ({ field, message: "Campo obrigatório." }));
+        if (v.password.trim() && v.password.length < 8) errors.push({ field: "password", message: "Use pelo menos 8 caracteres." });
+        if (!form.elements.accept_terms.checked) errors.push({ field: "accept_terms", message: "Para criar a conta, aceite os Termos de uso e a Política de privacidade." });
+        if (errors.length) {
+          showErrors(form, { errors });
           return;
         }
         await api.post("/auth/register", { name: v.name, email: v.email, phone: v.phone, city: v.city, password: v.password, accept_terms: true, marketing_consent: form.elements.marketing_consent.checked });
@@ -1862,6 +1939,9 @@ function renderNewPassword() {
   passwordPage("Criar uma senha nova", form);
 }
 
+const MAX_GUESTS = 100000;
+const TOO_MANY_GUESTS = "Confira o número de convidados: o máximo é 100.000.";
+
 function renderQuoteForm() {
   if (!state.user) return go(`/cadastro?volta=${encodeURIComponent("/orcamento")}`);
   if (isOwner()) {
@@ -1878,10 +1958,10 @@ function renderQuoteForm() {
       h("input", { type: "radio", name: "event_type", value: t, class: "sr-only" }),
       h("span", { class: "tile__icon" }, eventIcon(t)), h("span", null, t))));
 
-  const guests = h("input", { class: "input stepper__input", id: "f-guests", name: "guests", type: "number", min: 1, inputmode: "numeric", autocomplete: "off", placeholder: "ex.: 80" });
+  const guests = h("input", { class: "input stepper__input", id: "f-guests", name: "guests", type: "number", min: 1, max: MAX_GUESTS, inputmode: "numeric", autocomplete: "off", placeholder: "ex.: 80" });
   const bump = (d) => {
-    guests.value = Math.max(1, (Number(guests.value) || 0) + d);
-    guests.dispatchEvent(new Event("input"));
+    guests.value = Math.min(MAX_GUESTS, Math.max(1, (Number(guests.value) || 0) + d));
+    guests.dispatchEvent(new Event("input", { bubbles: true }));
   };
   const stepper = h("div", { class: "field" },
     h("label", { class: "field__label", for: "f-guests" }, "Número de convidados"),
@@ -1912,8 +1992,8 @@ function renderQuoteForm() {
       busyNote.hidden = !(await api.get(`/quotes/data-ocupada?data=${e.target.value}`)).busy;
     } catch { /* sem aviso: o pedido segue normalmente */ }
   });
-  const locationField = field({ label: "Local do evento", name: "location", required: true, placeholder: "Salão, chácara, casa… e a cidade" });
-  const detailsField = field({ label: "Conte como você imagina a festa", name: "details", as: "textarea", placeholder: "Cardápio que gosta, restrições alimentares, horário, estilo da festa…", hint: "Opcional, mas ajuda a preparar uma proposta certeira." });
+  const locationField = field({ label: "Local do evento", name: "location", required: true, maxlength: 120, placeholder: "Salão, chácara, casa… e a cidade" });
+  const detailsField = field({ label: "Conte como você imagina a festa", name: "details", as: "textarea", maxlength: 4000, placeholder: "Cardápio que gosta, restrições alimentares, horário, estilo da festa…", hint: "Opcional, mas ajuda a preparar uma proposta certeira." });
   // Cada item da revisão abre só o campo dele numa aba, sem voltar ao começo.
   const editors = {
     event_type: { node: typeField, title: "Tipo de evento" },
@@ -1953,6 +2033,14 @@ function renderQuoteForm() {
   const v = () => formValues(form);
   const fieldStep = { event_type: 0, event_date: 0, guests: 0, location: 1, budget: 1, details: 1 };
 
+  function keep() {
+    try {
+      sessionStorage.setItem(QUOTE_DRAFT, JSON.stringify({ user: state.user.id, step: current, values: v() }));
+    } catch {
+      /* sem armazenamento: segue sem rascunho */
+    }
+  }
+
   function show(i) {
     current = i;
     panes.forEach((p, n) => (p.hidden = n !== i));
@@ -1975,6 +2063,7 @@ function renderQuoteForm() {
         row("Detalhes", d.details, "details"));
     }
     panes[i].querySelector("input:not([type=radio]), textarea, input")?.focus({ preventScroll: true });
+    keep();
   }
 
   /** Erros de um campo só (as mesmas regras das etapas). */
@@ -1983,6 +2072,7 @@ function renderQuoteForm() {
     if (key === "event_date" && !d.event_date) return "Informe a data.";
     if (key === "event_date" && d.event_date < todayISO()) return "A data já passou.";
     if (key === "guests" && !(Number(d.guests) > 0)) return "Informe quantos convidados.";
+    if (key === "guests" && Number(d.guests) > MAX_GUESTS) return TOO_MANY_GUESTS;
     if (key === "location" && (d.location || "").trim().length < 2) return "Informe o local do evento.";
     return null;
   }
@@ -2029,7 +2119,8 @@ function renderQuoteForm() {
       if (!d.event_type) errors.push({ field: "event_type", message: "Escolha o tipo de evento." });
       if (!d.event_date) errors.push({ field: "event_date", message: "Informe a data." });
       else if (d.event_date < todayISO()) errors.push({ field: "event_date", message: "A data já passou." });
-      if (!(Number(d.guests) > 0)) errors.push({ field: "guests", message: "Informe quantos convidados." });
+      const count = fieldErrors("guests", d);
+      if (count) errors.push({ field: "guests", message: count });
     }
     if (i === 1 && (d.location || "").trim().length < 2) errors.push({ field: "location", message: "Informe o local do evento." });
     if (errors.length) showErrors(form, { errors, message: errors[0].message });
@@ -2046,6 +2137,7 @@ function renderQuoteForm() {
     submitting(form, async () => {
       try {
         const quote = await api.post("/quotes", { ...d, guests: Number(d.guests) || null });
+        dropDraft();
         toast("Pedido enviado! Agora é só conversar por aqui.");
         go(`/conta/pedidos/${quote.id}`);
       } catch (err) {
@@ -2059,7 +2151,23 @@ function renderQuoteForm() {
     });
   });
 
-  show(0);
+  let draft = null;
+  try {
+    draft = JSON.parse(sessionStorage.getItem(QUOTE_DRAFT));
+  } catch {
+    /* idem */
+  }
+  if (draft?.user === state.user.id) {
+    for (const [name, value] of Object.entries(draft.values)) if (form.elements[name]) form.elements[name].value = value;
+    if (draft.values.event_date) dateField.querySelector("input").dispatchEvent(new Event("change"));
+  } else draft = null;
+  // Volta ao passo em que estava, sem pular um que ainda tenha erro.
+  let step = 0;
+  while (step < (draft?.step || 0) && checkStep(step)) step += 1;
+  clearErrors(form);
+  form.addEventListener("input", keep);
+  form.addEventListener("change", keep);
+  show(step);
   const ownerFirst = firstName(s.owner_name, "a gente");
   splitPage("Conte sobre o seu evento",
     `Com essas informações, ${ownerFirst} prepara a proposta e responde aqui no site. Você recebe as mensagens na sua conta.`,
@@ -2088,11 +2196,22 @@ function quoteItem(q, href, active, showClient) {
       h("p", { class: "quote-item__title" }, showClient ? q.client.name : q.event_type, statusPill(q.status)),
       h("p", { class: "quote-item__meta" },
         [showClient && q.event_type, fmtShort(q.event_date), plural(q.guests, "convidado", "convidados"),
-          q.agenda?.state === "pending" && "Envio à Agenda pendente"].filter(Boolean).join(" · "))),
+          q.agenda?.state === "pending" && "Envio à Agenda pendente",
+          q.agenda?.state === "cancelled" && "Evento cancelado na Agenda"].filter(Boolean).join(" · "))),
     h("div", { class: "quote-item__side" },
       h("span", null, relative(q.last_message_at)),
       q.unread ? h("span", { class: "badge", "aria-label": plural(q.unread, "mensagem nova", "mensagens novas") }, q.unread) : null),
     h("p", { class: "quote-item__last" }, q.last_message || "Ainda sem mensagens."));
+}
+
+/** Erro de carga: botão de tentar de novo, e tenta sozinha quando a internet volta. */
+function retryBox(message, retry = render) {
+  const box = h("div", { class: "empty", role: "alert" }, h("p", null, message),
+    h("button", { class: "btn btn--primary", type: "button", onclick: () => retry() }, "Tentar de novo"));
+  const again = () => { if (box.isConnected) retry(); };
+  window.addEventListener("online", again, { once: true });
+  onLeave(() => window.removeEventListener("online", again));
+  return box;
 }
 
 async function renderAccount(openId) {
@@ -2113,7 +2232,7 @@ async function renderAccount(openId) {
   try {
     quotes = await api.get("/quotes");
   } catch (err) {
-    fill(area, h("div", { class: "empty" }, err.message));
+    fill(area, retryBox(err.message));
     return;
   }
   const u = state.user;
@@ -2122,7 +2241,7 @@ async function renderAccount(openId) {
   const unread = quotes.reduce((n, q) => n + (q.unread || 0), 0);
   const today = todayISO();
   const next = quotes
-    .filter((q) => q.status !== "nao_fechado" && q.event_date >= today)
+    .filter((q) => q.status === "fechado" && q.event_date >= today)
     .sort((a, b) => a.event_date.localeCompare(b.event_date))[0];
   const daysTo = (iso) => Math.round((isoDate(iso) - isoDate(today)) / 86400000);
   const stat = (value, label) => h("div", { class: "acc-stat" }, h("strong", null, value), h("span", null, label));
@@ -2267,7 +2386,7 @@ function deleteAccount() {
     const form = h("form", { class: "form", novalidate: true },
       h("p", { class: "form__error", role: "alert", tabindex: "-1" }),
       h("p", null, "Isto apaga a sua conta, os pedidos de orçamento, as conversas, as fotos enviadas, os comentários e as avaliações. Não dá para desfazer."),
-      h("p", { class: "muted" }, "De um evento já fechado fica só o registro, sem os seus dados: data, tipo de festa, número de convidados e faixa de investimento."),
+      h("p", { class: "muted" }, "De um evento já fechado fica só o registro, sem os seus dados: data, tipo de festa, número de convidados e faixa de investimento. Seu contato e o endereço também saem da agenda da equipe."),
       passwordField({ label: "Digite a sua senha para confirmar", name: "password", autocomplete: "current-password", required: true }),
       h("div", { class: "form__actions" },
         h("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Cancelar"),
@@ -2278,6 +2397,7 @@ function deleteAccount() {
         await api.post("/auth/me/delete", { password: formValues(form).password });
         close();
         session.clear();
+        signedOut();
         toast("Conta excluída.");
         go("/");
       });
@@ -2334,6 +2454,7 @@ function changePassword() {
       submitting(form, async () => {
         const data = await api.post("/auth/me/password", { current_password, new_password });
         api.token = data.access_token;
+        dropDraft();
         close();
         toast("Senha trocada.");
       });
@@ -2528,7 +2649,7 @@ async function chatView(quoteId, { back, onStatus } = {}) {
       const next = select.value;
       select.value = quote.status; // só muda de verdade depois que o servidor aceitar
       if (next === "fechado" && quote.agenda?.enabled) return closingForm(quote, applyUpdate);
-      if (quote.status === "fechado" && quote.agenda?.state && !(await confirmReopen(quote))) return undefined;
+      if (quote.status === "fechado" && ["sent", "pending"].includes(quote.agenda?.state) && !(await confirmReopen(quote))) return undefined;
       select.disabled = true;
       try {
         applyUpdate(await api.patch(`/admin/quotes/${quote.id}`, { status: next }));
@@ -2738,6 +2859,7 @@ function agendaStrip(quote, onUpdate) {
   const [title, text] = sent === "pending"
     ? [closed ? "O evento ainda não foi para a Agenda" : "O evento ainda não saiu da Agenda",
       `${note || "O envio não terminou."} A situação do pedido já está salva.`]
+    : sent === "cancelled" ? ["Evento cancelado na Agenda", "Aqui o pedido continua Fechado. Se a festa não vai acontecer, mude a situação do pedido. Se vai, reative o evento na Agenda, ou reabra o pedido e feche de novo."]
     : sent === "sent" && closed ? ["Evento na Agenda", when]
     : sent === "sent" ? ["Agenda", ""] : ["Este pedido ainda não está na Agenda", "Informe os horários e a equipe para lançar o evento."];
   const retry = h("button", { class: "btn btn--primary btn--small", type: "button", onclick: async () => {
@@ -2753,9 +2875,9 @@ function agendaStrip(quote, onUpdate) {
   } }, closed ? "Enviar para a Agenda" : "Retirar da Agenda");
   const edit = h("button", { class: `btn btn--small ${sent ? "btn--ghost" : "btn--primary"}`, type: "button", onclick: () => closingForm(quote, onUpdate) },
     sent ? "Mudar dados do evento" : "Enviar para a Agenda");
-  return h("div", { class: `agenda-strip${sent === "pending" ? " agenda-strip--pending" : ""}`, role: "status" },
+  return h("div", { class: `agenda-strip${["pending", "cancelled"].includes(sent) ? " agenda-strip--pending" : ""}`, role: "status" },
     h("div", null, h("strong", null, title), text && h("p", null, text), sent === "sent" && note && h("p", null, note)),
-    h("div", { class: "agenda-strip__actions" }, sent === "pending" && retry, closed && edit));
+    h("div", { class: "agenda-strip__actions" }, sent === "pending" && retry, closed && sent !== "cancelled" && edit));
 }
 
 const closingDrafts = new Map(); // pedido -> o que foi digitado e ainda não enviado
@@ -3034,7 +3156,7 @@ async function adminPortfolio(main) {
 function eventEditor(event, onSaved) {
   const e = event || { title: "", event_type: "", event_date: "", guests: "", location: "", description: "", photos: [] };
   let photos = e.photos.map((p) => p.image_id);
-  openModal(event ? "Editar evento" : "Publicar evento", (close) => {
+  openModal(event ? "Editar evento" : "Publicar evento", (close, dismiss) => {
     const thumbs = h("div", { class: "thumbs" });
     const drawThumbs = () => fill(thumbs, photos.map((id, i) => h("div", { class: "thumb" },
       img(id, `Foto ${i + 1}`),
@@ -3042,10 +3164,13 @@ function eventEditor(event, onSaved) {
       h("div", { class: "thumb__bar" },
         h("button", { type: "button", "aria-label": "Mover para antes", disabled: i === 0, onclick: () => move(i, -1) }, icon("left")),
         h("button", { type: "button", "aria-label": "Mover para depois", disabled: i === photos.length - 1, onclick: () => move(i, 1) }, icon("right")),
-        h("button", { type: "button", "aria-label": "Tirar foto", onclick: () => { photos.splice(i, 1); drawThumbs(); } }, icon("trash"))))));
+        h("button", { type: "button", "aria-label": "Tirar foto", onclick: () => { photos.splice(i, 1); drawThumbs(); touched(); } }, icon("trash"))))));
+    // Tirar, mover ou acrescentar foto também é alteração (botão não dispara "input" sozinho).
+    const touched = () => thumbs.dispatchEvent(new Event("input", { bubbles: true }));
     const move = (i, d) => {
       [photos[i], photos[i + d]] = [photos[i + d], photos[i]];
       drawThumbs();
+      touched();
     };
     drawThumbs();
 
@@ -3071,6 +3196,7 @@ function eventEditor(event, onSaved) {
               const ids = await uploadFiles(files, (n, total) => busy(`Enviando ${n} de ${total}…`));
               photos.push(...ids);
               drawThumbs();
+              touched();
             } finally {
               submit.disabled = false;
             }
@@ -3078,7 +3204,7 @@ function eventEditor(event, onSaved) {
         }),
         h("p", { class: "field__error", "data-error-for": "image_ids" })),
       h("div", { class: "form__actions" },
-        h("button", { class: "btn btn--ghost", type: "button", onclick: close }, "Cancelar"),
+        h("button", { class: "btn btn--ghost", type: "button", onclick: dismiss }, "Cancelar"),
         h("button", { class: "btn btn--primary", type: "submit" }, event ? "Salvar alterações" : "Publicar")));
 
     form.addEventListener("submit", (ev) => {
@@ -3096,7 +3222,7 @@ function eventEditor(event, onSaved) {
       });
     });
     return form;
-  });
+  }, { guard: true });
 }
 
 /* ---------- Textos e fotos do site ---------- */
@@ -3124,11 +3250,15 @@ async function adminSite(main) {
       h("p", { class: "form__error", role: "alert", tabindex: "-1" }),
       h("div", { class: "form" }, fields),
       h("div", { class: "form__actions" }, h("button", { class: "btn btn--primary", type: "submit" }, "Salvar")));
+    form.addEventListener("input", () => { form.dataset.dirty = ""; });
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       const v = formValues(form);
       if ("founded_year" in v) v.founded_year = v.founded_year ? Number(v.founded_year) : null;
-      submitting(form, () => save(v));
+      submitting(form, async () => {
+        await save(v);
+        delete form.dataset.dirty;
+      });
     });
     return form;
   };
@@ -3311,11 +3441,14 @@ function listEditor({ title, intro, key, fields, addLabel, suggestions, save }) 
       h("div", { class: "list-editor__tools" },
         h("button", { class: "btn btn--ghost btn--small", type: "button", disabled: i === 0, "aria-label": "Subir", onclick: () => move(i, -1) }, icon("up")),
         h("button", { class: "btn btn--ghost btn--small", type: "button", disabled: i === items.length - 1, "aria-label": "Descer", onclick: () => move(i, 1) }, icon("down")),
-        h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => { items.splice(i, 1); draw(); } }, icon("trash"), " Tirar"))))
+        h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => { items.splice(i, 1); touched(); draw(); } }, icon("trash"), " Tirar"))))
       : h("p", { class: "muted" }, "Nada aqui ainda: enquanto a lista estiver vazia, esta parte não aparece no site."));
   };
+  const touched = () => { form.dataset.dirty = ""; };
+  form.addEventListener("input", touched);
   const move = (i, d) => {
     [items[i], items[i + d]] = [items[i + d], items[i]];
+    touched();
     draw();
   };
   draw();
@@ -3328,7 +3461,7 @@ function listEditor({ title, intro, key, fields, addLabel, suggestions, save }) 
     h("div", { class: "form__actions", style: "justify-content:space-between;flex-wrap:wrap" },
       h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" },
         h("button", { class: "btn btn--ghost", type: "button", disabled: items.length >= 12, onclick: () => { items.push({}); draw(); } }, addLabel),
-        suggestions && !items.length && h("button", { class: "btn btn--ghost", type: "button", onclick: (e) => { items = suggestions.map((x) => ({ ...x })); draw(); e.currentTarget.remove(); } }, "Começar com sugestões")),
+        suggestions && !items.length && h("button", { class: "btn btn--ghost", type: "button", onclick: (e) => { items = suggestions.map((x) => ({ ...x })); touched(); draw(); e.currentTarget.remove(); } }, "Começar com sugestões")),
       h("button", { class: "btn btn--primary", type: "submit" }, "Salvar")));
   form.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -3338,6 +3471,7 @@ function listEditor({ title, intro, key, fields, addLabel, suggestions, save }) 
     submitting(form, async () => {
       const check = key === "testimonials" ? { testimonials_base: base } : {};
       await save({ [key]: clean, ...check }, `${title}: salvo.`);
+      delete form.dataset.dirty;
       base = state.site[key] || [];
       items = (state.site[key] || []).map((item) => ({ ...item }));
       draw();

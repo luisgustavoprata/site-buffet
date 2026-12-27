@@ -248,6 +248,8 @@ class Quote(Base):
     agenda_version: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     # A Agenda recusou o conteúdo: insistir sozinho não adianta.
     agenda_refused: Mapped[bool] = mapped_column(default=False, server_default="0")
+    # O evento foi cancelado ou excluído lá, sem o pedido mudar aqui (agenda.sync).
+    agenda_cancelled: Mapped[bool] = mapped_column(default=False, server_default="0")
 
     client: Mapped[User] = relationship(lazy="joined")
     messages: Mapped[list["Message"]] = relationship(
@@ -255,6 +257,23 @@ class Quote(Base):
         cascade="all, delete-orphan",
         order_by="Message.id",
     )
+
+
+class AgendaErasure(Base):
+    """Falta a Agenda apagar os dados do cliente deste pedido. Só o código: nenhum dado pessoal."""
+
+    __tablename__ = "agenda_erasures"
+
+    reference: Mapped[str] = mapped_column(String(40), primary_key=True)
+    version: Mapped[int] = mapped_column(BigInteger)
+
+
+class AgendaDay(Base):
+    """Dia, de hoje em diante, com evento na Agenda (cópia refeita a cada consulta a ela)."""
+
+    __tablename__ = "agenda_days"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
 
 
 class Message(Base):

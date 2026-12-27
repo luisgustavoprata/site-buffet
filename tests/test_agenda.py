@@ -7,15 +7,19 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
-from sqlalchemy import inspect, text
+from sqlalchemy import inspect, select, text
 
-from app.agenda import retry_pending
+from app.agenda import forget_pending, retry_pending, sync
 from app.config import Settings, check_url
 from app.database import Base, add_missing_columns, make_engine
-from tests.conftest import PASSWORD
+from app.deps import get_today
+from app.legal import purge_expired
+from app.models import AgendaErasure, FinanceEvent, Quote, utcnow
+from tests.conftest import PASSWORD, TODAY
 
 TOKEN = "senha-da-ligacao-so-para-os-testes-0001"
 EVENT = {
@@ -271,7 +275,7 @@ def test_existing_database_gains_the_columns(tmp_path):
     engine = make_engine(f"sqlite:///{tmp_path / 'antigo.db'}")
     Base.metadata.create_all(engine)
     names = {"agenda_ref", "agenda_data", "agenda_state", "agenda_note"}
-    names |= {"agenda_version", "agenda_refused"}
+    names |= {"agenda_version", "agenda_refused", "agenda_cancelled"}
     with engine.begin() as connection:
         for name in names:
             connection.execute(text(f"ALTER TABLE quotes DROP COLUMN {name}"))
@@ -437,3 +441,262 @@ def test_pending_from_before_the_version_gets_one(client, quote, owner, agenda):
         db.execute(text("UPDATE quotes SET agenda_version = 0"))
     retry_all(client)
     assert versions(agenda)[-1] > 0
+
+
+# ---------- O que a Agenda conta ----------
+
+
+def sync_with(client, agenda, days=(), cancelled=()):
+    agenda.answer = (200, {"days": list(days), "cancelled": list(cancelled)})
+    sync(client.app.state.session_factory, client.app.state.settings)
+    agenda.answer = (200, {"status": "updated", "warning": None})
+
+
+def busy(client, headers, day):
+    return client.get(f"/quotes/data-ocupada?data={day}", headers=headers).json()
+
+
+def reference(agenda):
+    return agenda.calls[0][1].split("/")[4]
+
+
+def test_days_with_events_only_in_the_agenda_are_busy(client, ana, agenda, settings):
+    assert busy(client, ana, "2030-05-04") == {"busy": False}
+    sync_with(client, agenda, ["2030-05-04"])
+    ((method, path, headers, _),) = agenda.calls
+    assert (method, path) == ("GET", "/api/integration/status")
+    assert headers["Authorization"] == f"Bearer {TOKEN}"
+    assert busy(client, ana, "2030-05-04") == {"busy": True}  # só isso: nada do evento
+    assert busy(client, ana, "2030-05-05") == {"busy": False}
+    assert len(agenda.calls) == 1  # o visitante não faz o site consultar a Agenda
+    for answer in ((503, {}), (404, {"detail": "x"}), (200, b"<html>")):  # vale o último
+        agenda.answer = answer
+        sync(client.app.state.session_factory, client.app.state.settings)
+        assert busy(client, ana, "2030-05-04") == {"busy": True}
+    sync_with(client, agenda, ["2030-05-05"])
+    assert busy(client, ana, "2030-05-04") == {"busy": False}
+    client.app.state.settings = replace(settings, agenda_url="")  # ligação desfeita
+    assert busy(client, ana, "2030-05-05") == {"busy": False}
+
+
+def test_event_cancelled_in_the_agenda_shows_in_the_panel(client, quote, ana, owner, agenda):
+    close(client, quote, owner)
+    ref = reference(agenda)
+    sync_with(client, agenda, cancelled=["outro-pedido", ref])
+    (item,) = client.get("/quotes", headers=owner).json()
+    assert (item["status"], item["agenda"]["state"]) == ("fechado", "cancelled")
+    assert client.get("/quotes", headers=ana).json()[0]["agenda"] is None  # o cliente não vê
+    assert busy(client, ana, "2030-03-20") == {"busy": False}
+    sync_with(client, agenda, ["2030-03-20"])  # reativado lá
+    assert state_of(client, quote, owner) == "sent"
+    sync_with(client, agenda, cancelled=[ref])
+    change(client, quote, owner, "em_conversa")  # a dona resolve: reabre e, se quiser, fecha
+    assert agenda.calls[-1][1].endswith("/cancel") and state_of(client, quote, owner) == "sent"
+    sync_with(client, agenda, cancelled=[ref])
+    assert state_of(client, quote, owner) == "sent"
+    assert close(client, quote, owner)["agenda"]["state"] == "sent"
+
+
+def test_a_change_still_pending_is_not_marked_cancelled(client, quote, owner, agenda):
+    agenda.answer = (503, {})
+    close(client, quote, owner)
+    sync_with(client, agenda, cancelled=[reference(agenda)])
+    assert state_of(client, quote, owner) == "pending"
+
+
+def test_no_review_is_asked_for_a_cancelled_event(app, client, quote, ana, owner, agenda):
+    close(client, quote, owner)
+    app.dependency_overrides[get_today] = lambda: date(2030, 4, 1)
+    url = f"/quotes/{quote['id']}"
+    assert client.get(url, headers=ana).json()["can_review"] is True
+    sync_with(client, agenda, cancelled=[reference(agenda)])
+    assert client.get(url, headers=ana).json()["can_review"] is False
+    assert client.get(url, headers=owner).json()["review_request"] is None
+
+
+# ---------- Conta excluída: apagar também na Agenda ----------
+
+
+def forget_all(client):
+    forget_pending(client.app.state.session_factory, client.app.state.settings)
+
+
+def delete_account(client, headers):
+    gone = client.post("/auth/me/delete", json={"password": PASSWORD}, headers=headers)
+    assert gone.status_code == 204
+
+
+def actions(agenda):
+    return [f"{method} {path.rpartition('/')[2]}" for method, path, *_ in agenda.calls]
+
+
+def queue(client):
+    with client.app.state.session_factory() as db:
+        return [(row.reference, row.version) for row in db.scalars(select(AgendaErasure))]
+
+
+def test_deleting_the_account_erases_the_client_in_the_agenda(client, quote, ana, owner, agenda):
+    close(client, quote, owner)
+    ref, sent = reference(agenda), versions(agenda)[0]
+    delete_account(client, ana)
+    assert agenda.calls[-1][1] == f"/api/integration/events/{ref}/forget"
+    assert versions(agenda)[-1] > sent and agenda.calls[-1][3] == {}
+    assert queue(client) == []
+
+
+def test_agenda_off_leaves_only_the_code_in_the_queue(client, api, quote, ana, owner, agenda):
+    never_sent, reopened = api.quote(ana), api.quote(ana)
+    close(client, quote, owner)
+    close(client, reopened, owner)
+    change(client, reopened, owner, "nao_fechado")  # este some do site com a conta
+    url, agenda.answer = client.app.state.settings.agenda_url, (503, {})
+    off = replace(client.app.state.settings, agenda_url="http://127.0.0.1:9")
+    client.app.state.settings = off
+    delete_account(client, ana)
+    waiting = queue(client)
+    assert {ref for ref, _ in waiting} == {path.split("/")[4] for _, path, *_ in agenda.calls}
+    with client.app.state.engine.connect() as connection:
+        rows = connection.execute(text("SELECT * FROM agenda_erasures")).mappings().all()
+        assert all(set(row) == {"reference", "version"} for row in rows)
+        saved = str(connection.execute(text("SELECT * FROM quotes")).all())
+    assert not [word for word in ("Ana", "Valinhos", "98765") if word in saved]
+    assert client.get(f"/quotes/{never_sent['id']}", headers=owner).status_code == 404
+    forget_all(client)
+    assert queue(client) == waiting
+
+    client.app.state.settings = replace(off, agenda_url=url)
+    agenda.calls.clear()
+    forget_all(client)  # 503: continua na fila e tenta os outros
+    assert len(agenda.calls) == 2 and queue(client) == waiting
+    agenda.answer = (200, {"status": "forgotten"})
+    forget_all(client)
+    assert queue(client) == []
+    forget_all(client)
+    assert len(agenda.calls) == 4
+
+
+def test_a_pending_cancel_goes_after_the_erasure(client, quote, ana, owner, agenda):
+    close(client, quote, owner)
+    agenda.answer = (503, {})
+    change(client, quote, owner, "em_conversa")
+    delete_account(client, ana)
+    agenda.calls.clear()
+    agenda.answer = (200, {"status": "forgotten"})
+    retry_all(client)
+    assert actions(agenda) == ["POST forget", "POST cancel"]
+    assert versions(agenda) == sorted(set(versions(agenda)))
+    assert queue(client) == [] and state_of(client, quote, owner) == "sent"
+
+
+def test_closing_again_never_passes_the_erasure(client, quote, ana, owner, agenda):
+    """Se passasse, a Agenda recusaria o pedido de apagar como antigo, ou apagaria o novo."""
+    close(client, quote, owner)
+    agenda.answer = (503, {})
+    delete_account(client, ana)
+    agenda.calls.clear()
+    assert close(client, quote, owner)["agenda"]["state"] == "pending"
+    assert actions(agenda) == ["POST forget"]
+    agenda.answer = (200, {"status": "updated"})
+    assert retry(client, quote, owner).json()["agenda"]["state"] == "sent"
+    assert actions(agenda)[1] == "POST forget" and agenda.calls[-1][0] == "PUT"
+
+
+def test_lost_confirmation_does_not_stay_forever(client, quote, ana, owner, agenda):
+    close(client, quote, owner)
+    agenda.answer = (409, {"detail": "Mais nova.", "code": "stale"})
+    delete_account(client, ana)
+    assert queue(client) == []
+
+
+def test_expired_quotes_are_erased_there_too(client, quote, owner, agenda):
+    close(client, quote, owner)
+    with client.app.state.session_factory.begin() as db:
+        db.get(Quote, quote["id"]).last_message_at = utcnow() - timedelta(days=30 * 61)
+        purge_expired(db, client.app.state.settings)
+    assert [ref for ref, _ in queue(client)] == [reference(agenda)]
+
+
+# ---------- Achados da revisão ----------
+
+
+def test_the_agreed_date_is_the_one_the_client_sees(client, quote, ana, owner, agenda):
+    close(client, quote, owner, date="2030-08-20")
+    url = f"/quotes/{quote['id']}"
+    assert client.get(url, headers=ana).json()["event_date"] == "2030-08-20"
+    assert busy(client, ana, "2030-03-20") == {"busy": False}
+    assert busy(client, ana, "2030-08-20") == {"busy": True}
+    with client.app.state.session_factory.begin() as db:  # fechado na versão anterior
+        db.get(Quote, quote["id"]).event_date = date(2030, 3, 20)
+    sync_with(client, agenda)
+    assert client.get(url, headers=ana).json()["event_date"] == "2030-08-20"
+
+
+def test_place_leaves_the_finance_notes_with_the_account(client, api, ana, owner, agenda):
+    kept, gone = api.quote(ana, location="Rua Segredo 77"), api.quote(ana, location="Rua Oculta 8")
+    close(client, kept, owner)
+    for item in (kept, gone):
+        made = client.post(f"/admin/gestao/eventos/do-orcamento/{item['id']}", headers=owner)
+        assert made.status_code == 201, made.text
+    with client.app.state.session_factory.begin() as db:
+        db.add(
+            FinanceEvent(
+                code="EV-X", event_date=TODAY, client="Rui", event_type="Jantar", guests=9,
+                price_per_guest=1, notes="Rua Segredo 77",
+            )
+        )  # fmt: skip
+    delete_account(client, ana)
+    with client.app.state.session_factory() as db:
+        notes = db.scalars(select(FinanceEvent.notes).order_by(FinanceEvent.id)).all()
+    assert notes == ["", "", "Rua Segredo 77"]  # o de outro cliente fica
+
+
+def test_the_previous_version_can_read_the_state_in_the_database(client, quote, owner, agenda):
+    close(client, quote, owner)
+    sync_with(client, agenda, cancelled=[reference(agenda)])
+    with client.app.state.engine.connect() as connection:
+        saved = connection.execute(text("SELECT agenda_state FROM quotes")).scalar()
+    assert saved == "sent" and state_of(client, quote, owner) == "cancelled"
+
+
+def test_deleting_an_old_entry_there_keeps_the_review(
+    client, quote, ana, owner, agenda, monkeypatch
+):
+    close(client, quote, owner)
+    ref = reference(agenda)
+    client.app.dependency_overrides[get_today] = lambda: date(2030, 4, 1)
+    monkeypatch.setattr("app.agenda.get_today", lambda _settings: date(2030, 4, 1))
+    sync_with(client, agenda, cancelled=[ref])
+    assert state_of(client, quote, owner) == "sent"
+    assert client.get(f"/quotes/{quote['id']}", headers=ana).json()["can_review"] is True
+
+
+def test_cancelled_before_the_day_stays_so_afterwards(client, quote, owner, agenda, monkeypatch):
+    close(client, quote, owner)
+    for today in (date(2030, 3, 19), date(2030, 4, 1)):
+        monkeypatch.setattr("app.agenda.get_today", lambda _settings, day=today: day)
+        sync_with(client, agenda, cancelled=[reference(agenda)])
+        assert state_of(client, quote, owner) == "cancelled"
+
+
+def test_years_of_cancellations_do_not_stop_the_check(client, ana, agenda, caplog):
+    sync_with(client, agenda, ["2030-05-04"], [f"{n:032}" for n in range(20_000)])
+    assert busy(client, ana, "2030-05-04") == {"busy": True}
+    agenda.answer = (503, {})
+    sync(client.app.state.session_factory, client.app.state.settings)
+    assert "Não foi possível conferir a Agenda" in caplog.text
+
+
+def test_cancelled_there_frees_the_date_even_in_the_finance_area(client, quote, ana, owner, agenda):
+    close(client, quote, owner)
+    client.post(f"/admin/gestao/eventos/do-orcamento/{quote['id']}", headers=owner)
+    assert busy(client, ana, "2030-03-20") == {"busy": True}
+    sync_with(client, agenda, cancelled=[reference(agenda)])
+    assert busy(client, ana, "2030-03-20") == {"busy": False}
+    with client.app.state.session_factory.begin() as db:  # outro cliente, sem pedido no site
+        db.add(
+            FinanceEvent(
+                code="EV-Y", event_date=date(2030, 3, 20), client="Rui", event_type="Jantar",
+                guests=9, price_per_guest=1, status="confirmado",
+            )
+        )  # fmt: skip
+    assert busy(client, ana, "2030-03-20") == {"busy": True}

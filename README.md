@@ -143,6 +143,14 @@ No mesmo computador, rode `bash conectar-site.sh` e depois `bash ligar-tudo.sh` 
 Só o site, na porta 8001: `bash iniciar.sh`. O arquivo `.env` guarda a senha da ligação: não o envie ao
 GitHub.
 
+O site confere a Agenda a cada 2 minutos. Evento cancelado ou excluído lá aparece no pedido como
+**Evento cancelado na Agenda**, e as datas dos eventos lançados direto nela entram no aviso "já temos
+evento nessa data" (o cliente só sabe que a data tem evento). Com a Agenda desligada, vale a última
+conferência.
+
+Quando um cliente exclui a conta, a Agenda também apaga nome, contato, endereço e observações dele. Se
+ela estiver desligada, o site guarda só o código do pedido e tenta de novo sozinho.
+
 O envio é de servidor para servidor (`app/agenda.py`), com `https` obrigatório fora do próprio
 computador e sem seguir redirecionamentos. Cada pedido tem um código único: repetir não duplica.
 

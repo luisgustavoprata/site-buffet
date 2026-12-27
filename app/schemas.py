@@ -427,7 +427,7 @@ class AgendaOut(BaseModel):
     """Situação do envio para a Agenda. Só a administração recebe."""
 
     enabled: bool
-    state: Literal["pending", "sent"] | None
+    state: Literal["pending", "sent", "cancelled"] | None  # cancelled: foi a Agenda que cancelou
     note: str | None
     event: dict | None
 

@@ -22,7 +22,8 @@ def event_date(quote: Quote) -> date:
 
 
 def eligible(quote: Quote, today: date) -> bool:
-    return quote.status == QuoteStatus.CLOSED and event_date(quote) < today
+    held = quote.status == QuoteStatus.CLOSED and not quote.agenda_cancelled
+    return held and event_date(quote) < today
 
 
 def of_quote(db: Session, quote_id: int) -> Review | None:

@@ -1,12 +1,12 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app import legal, recovery
+from app import agenda, legal, recovery
 from app.config import Settings
 from app.deps import CurrentUser, SessionDep, SettingsDep, client_ip
 from app.ipguard import parse_ip, rate_key
@@ -190,6 +190,7 @@ def delete_me(
     request: Request,
     db: SessionDep,
     settings: SettingsDep,
+    tasks: BackgroundTasks,
 ) -> None:
     if user.role == Role.OWNER:
         raise HTTPException(
@@ -197,6 +198,7 @@ def delete_me(
         )
     _check_own_password(request, user, data.password, settings, "Senha incorreta.")
     legal.delete_user(db, user)
+    tasks.add_task(agenda.forget_pending, request.app.state.session_factory, settings)
 
 
 def _check_own_password(

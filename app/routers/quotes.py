@@ -22,13 +22,13 @@ from fastapi import (
     UploadFile,
     status,
 )
-from sqlalchemy import and_, func, or_, select, true, update
+from sqlalchemy import and_, exists, func, or_, select, true, update
 from sqlalchemy.orm import Session
 
 from app import agenda, recovery, reviews
 from app.config import Settings
 from app.deps import CurrentUser, OwnerUser, SessionDep, SettingsDep, TodayDep
-from app.models import FinanceEvent, Message, Quote, QuoteStatus, Role, User, utcnow
+from app.models import AgendaDay, FinanceEvent, Message, Quote, QuoteStatus, Role, User, utcnow
 from app.notifications import alert_message, alert_new_quote, run_alert
 from app.schemas import (
     BusyDate,
@@ -236,16 +236,23 @@ def unread(db: SessionDep, user: CurrentUser) -> Unread:
     response_model=BusyDate,
     summary="Avisa se já há evento do buffet na data (sem mostrar de quem)",
 )
-def busy_date(data: date, db: SessionDep, _user: CurrentUser) -> BusyDate:
+def busy_date(data: date, db: SessionDep, _user: CurrentUser, settings: SettingsDep) -> BusyDate:
+    cancelled = exists().where(Quote.id == FinanceEvent.quote_id, Quote.agenda_cancelled)
     taken = db.scalar(
         select(func.count(FinanceEvent.id)).where(
-            FinanceEvent.event_date == data, FinanceEvent.status.in_(("confirmado", "realizado"))
+            FinanceEvent.event_date == data,
+            FinanceEvent.status.in_(("confirmado", "realizado")),
+            ~cancelled,
         )
     ) or db.scalar(
         select(func.count(Quote.id)).where(
-            Quote.event_date == data, Quote.status == QuoteStatus.CLOSED
+            Quote.event_date == data,
+            Quote.status == QuoteStatus.CLOSED,
+            Quote.agenda_cancelled.is_(False),
         )
     )
+    if not taken and settings.agenda_enabled:  # os lançados direto na Agenda
+        taken = db.get(AgendaDay, data) is not None
     return BusyDate(busy=bool(taken))
 
 

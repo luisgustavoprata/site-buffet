@@ -53,6 +53,7 @@ NEW_COLUMNS = [
     ("quotes", "agenda_note", "VARCHAR(300)"),
     ("quotes", "agenda_version", "BIGINT NOT NULL DEFAULT 0"),
     ("quotes", "agenda_refused", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("quotes", "agenda_cancelled", "BOOLEAN NOT NULL DEFAULT FALSE"),
 ]
 
 
